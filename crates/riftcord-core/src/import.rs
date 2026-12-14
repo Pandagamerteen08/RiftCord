@@ -71,10 +71,11 @@ pub fn read_enabled_plugins(path: &Path) -> Result<(Vec<String>, usize), String>
             .and_then(Json::as_bool)
             .unwrap_or(false);
         if is_enabled {
-            enabled.push(name.clone());
+            enabled.push(normalize_name(name));
         }
     }
     enabled.sort();
+    enabled.dedup();
     Ok((enabled, plugins.len()))
 }
 
@@ -116,9 +117,28 @@ pub fn import(path: &Path, dry_run: bool) -> Result<ImportResult, String> {
     })
 }
 
+/// Vencord names plugins in PascalCase and adds a platform suffix, such as
+/// `WebContextMenus.web`. RiftCord uses the folder-style id, such as
+/// `webContextMenus`.
+pub fn normalize_name(name: &str) -> String {
+    let base = name.split('.').next().unwrap_or(name);
+    let mut chars = base.chars();
+    match chars.next() {
+        Some(first) => first.to_lowercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalizes_vencord_names() {
+        assert_eq!(normalize_name("MessageLogger"), "messageLogger");
+        assert_eq!(normalize_name("WebContextMenus.web"), "webContextMenus");
+        assert_eq!(normalize_name("quickCss"), "quickCss");
+    }
 
     #[test]
     fn reads_enabled_plugins() {
