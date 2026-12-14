@@ -1,0 +1,69 @@
+# RiftCord
+
+RiftCord adds plugins and themes to Discord. It works with the Discord you
+have now, and it is built to keep working when Discord switches to Phoenix.
+
+RiftCord is free software under the GPL-3.0-or-later licence.
+
+## What works now (0.1.0)
+
+* Finds Discord Stable, PTB, Canary and Development on Windows, macOS and Linux.
+* Adds the RiftCord loader to Electron Discord, and removes it cleanly.
+* Keeps the original `app.asar` safe, so removal always brings Discord back.
+* Loads plugins and applies changes while Discord runs.
+* Built-in plugins: `quickCss`, `themes`, `enableDevtools`,
+  `disableBackgroundOptimization`, `winCtrlQ`.
+* Opens a settings window with plugin switches.
+* Imports plugin switches from Vencord, Equicord or Vesktop.
+* Safe mode, so one bad plugin cannot lock you out of Discord.
+
+## Not done yet
+
+* Phoenix mode. The POST/PUT proxy and the in-process hooks come next.
+* The rest of the Vencord plugins. See [docs/PARITY.md](docs/PARITY.md).
+* Plugin install from a list inside the settings window.
+
+## Build
+
+You need Rust 1.80 or newer. There are no other dependencies.
+
+```sh
+cargo build --release
+```
+
+The program is `target/release/riftcord`.
+
+## Use
+
+```sh
+riftcord doctor               # what is on this computer
+riftcord install              # load RiftCord into Discord
+riftcord install --dry-run    # show the steps, change nothing
+riftcord uninstall            # put Discord back
+riftcord import               # copy Vencord settings
+```
+
+Restart Discord after `install` or `uninstall`.
+
+## Where files live
+
+| What | Path |
+| --- | --- |
+| Program files | `%APPDATA%\RiftCord` (`~/Library/Application Support/RiftCord`, `~/.config/RiftCord`) |
+| Settings | `settings\settings.json` in that folder |
+| Themes | `themes\*.css` |
+| Quick CSS | `quickCss.css` |
+| Log | `logs\riftcord.log` |
+| Loader in Discord | `resources\app\` next to the original `_app.asar` |
+
+## How it behaves on a Discord update
+
+Discord replaces its `app-<version>` folder on update. The new folder is
+clean, so RiftCord stops loading until you run `riftcord install` again.
+`riftcord` remembers the resource folder in `install.json`, so one command
+puts it back. The next batch adds the same re-patch on start that Vencord has.
+
+## Licence
+
+GPL-3.0-or-later. RiftCord ports logic from Vencord, which is
+GPL-3.0-or-later. See `LICENSE`.

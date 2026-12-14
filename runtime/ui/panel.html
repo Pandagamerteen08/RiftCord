@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
+        <title>RiftCord</title>
+        <link rel="stylesheet" href="panel.css" />
+    </head>
+    <body>
+        <header>
+            <div>
+                <h1>RiftCord</h1>
+                <p id="version">loading</p>
+            </div>
+            <div class="actions">
+                <button id="open-data" type="button">Open data folder</button>
+                <button id="reload" type="button">Reload Discord</button>
+            </div>
+        </header>
+
+        <section id="safe-mode" class="notice hidden">
+            <strong>Safe mode is on.</strong>
+            Discord starts without plugins. Edit settings.json and set
+            <code>safeMode</code> to <code>false</code> to turn plugins back on.
+        </section>
+
+        <main>
+            <h2>Plugins</h2>
+            <p class="hint">Changes apply at once. Discord keeps running.</p>
+            <ul id="plugins"></ul>
+        </main>
+
+        <footer>
+            <p id="paths"></p>
+            <p>RiftCord is free software under the GPL-3.0-or-later licence.</p>
+        </footer>
+
+        <script src="panel.js"></script>
+    </body>
+</html>
