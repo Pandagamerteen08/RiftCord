@@ -18,6 +18,7 @@
     const webpack = require("./webpack.js");
     const patcher = require("./patcher.js");
     const loadPlugins = require("./plugins/index.js");
+    const settingsUi = require("./settings-ui.js");
 
     const active = new Map();
     const styles = new Map();
@@ -236,32 +237,11 @@
         describe();
     });
 
-    function addButton() {
-        if (document.getElementById("riftcord-button")) return;
-
-        const button = document.createElement("div");
-        button.id = "riftcord-button";
-        button.textContent = "R";
-        button.title = "RiftCord settings";
-        button.setAttribute("role", "button");
-        button.addEventListener("click", () => native.openSettings());
-        document.body.appendChild(button);
-
-        context.css(
-            "riftcord-ui",
-            [
-                "#riftcord-button{position:fixed;left:6px;bottom:6px;z-index:2147483000;",
-                "width:26px;height:26px;border-radius:50%;display:flex;align-items:center;",
-                "justify-content:center;font:600 13px/1 system-ui,sans-serif;color:#fff;",
-                "background:#5865f2;opacity:.35;cursor:pointer;user-select:none;",
-                "transition:opacity .15s ease}",
-                "#riftcord-button:hover{opacity:1}"
-            ].join("")
-        );
-    }
+    // RiftCord lives in Discord's own settings now: no button in a corner.
+    const settingsPage = settingsUi.create({ native, log });
+    window.__riftcordOpenSettings = () => settingsPage.open();
 
     waitForBody(() => {
-        addButton();
         const state = { plugins: {} };
         for (const plugin of plugins) {
             state.plugins[plugin.name] = { enabled: isOn(plugin) };

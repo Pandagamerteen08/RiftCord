@@ -76,7 +76,7 @@ adds a few of its own, plus one extra behaviour.
 
 ### Add your own plugin
 
-Drop a folder into the RiftCord plugins folder in your data folder:
+The RiftCord plugins folder in your data folder holds every plugin that ships with RiftCord. Drop your own folder next to them:
 
 ```
 %APPDATA%\RiftCord\plugins\MyPlugin\index.js

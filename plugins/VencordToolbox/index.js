@@ -74,7 +74,15 @@ module.exports = {
 
             const native = window.RiftCordNative;
             if (native) {
-                box.appendChild(action("RiftCord settings", () => native.openSettings()));
+                box.appendChild(
+                    action("RiftCord settings", () => {
+                        if (typeof window.__riftcordOpenSettings === "function") {
+                            window.__riftcordOpenSettings();
+                        } else {
+                            native.openSettings();
+                        }
+                    })
+                );
                 box.appendChild(action("Open data folder", () => native.showDataFolder()));
                 box.appendChild(action("Reload Discord", () => native.reload("discord")));
             }
@@ -120,6 +128,7 @@ module.exports = {
                     list.appendChild(row);
                 }
 
+                box.appendChild(list);
                 if (showFilter && plugins.length > 4) {
                     const search = document.createElement("input");
                     search.className = "riftcord-toolbox-filter";
@@ -137,7 +146,6 @@ module.exports = {
                     applyFilter();
                     box.insertBefore(search, list);
                 }
-                box.appendChild(list);
             }
 
             return box;

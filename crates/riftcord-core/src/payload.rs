@@ -12,6 +12,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("renderer/index.js", include_str!("../../../runtime/renderer/index.js")),
     ("renderer/webpack.js", include_str!("../../../runtime/renderer/webpack.js")),
     ("renderer/patcher.js", include_str!("../../../runtime/renderer/patcher.js")),
+    ("renderer/settings-ui.js", include_str!("../../../runtime/renderer/settings-ui.js")),
     ("renderer/plugins/index.js", include_str!("../../../runtime/renderer/plugins/index.js")),
     ("renderer/plugins/quickCss.js", include_str!("../../../runtime/renderer/plugins/quickCss.js")),
     ("renderer/plugins/themes.js", include_str!("../../../runtime/renderer/plugins/themes.js")),

@@ -266,7 +266,13 @@ pub fn uninstall(install: &Install, dry_run: bool) -> Result<Report, String> {
 
 fn write_payload(data_dir: &Path, dry_run: bool, report: &mut Report) -> Result<(), String> {
     let runtime = data_dir.join("runtime");
+    let plugins_dir = data_dir.join("plugins");
     report.say(format!("Writing runtime files to {}", runtime.display()));
+    report.say(format!(
+        "Writing {} plugins to {}",
+        payload::PLUGINS.len(),
+        plugins_dir.display()
+    ));
     if dry_run {
         return Ok(());
     }
@@ -275,11 +281,16 @@ fn write_payload(data_dir: &Path, dry_run: bool, report: &mut Report) -> Result<
         write_if_changed(&target, contents)?;
     }
 
-    // Batch 1 plugins live beside the runtime, so the loader finds them by id.
-    report.say(format!("Writing {} plugins to {}", payload::PLUGINS.len(), runtime.join("plugins").display()));
+    // Shipped plugins live in the plugins folder, next to the plugins a user
+    // adds by hand. Older builds kept them in runtime/plugins; remove that
+    // copy so each plugin appears once.
     for (folder, contents) in payload::PLUGINS {
-        let target = runtime.join("plugins").join(folder).join("index.js");
+        let target = plugins_dir.join(folder).join("index.js");
         write_if_changed(&target, contents)?;
+    }
+    let legacy = runtime.join("plugins");
+    if legacy.is_dir() {
+        fs::remove_dir_all(&legacy).map_err(|e| format!("cannot remove old plugins copy: {e}"))?;
     }
     Ok(())
 }

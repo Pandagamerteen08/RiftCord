@@ -181,6 +181,15 @@ ipcMain.handle("riftcord:set-option", (event, name, key, value) => {
     return ok;
 });
 
+ipcMain.handle("riftcord:set-setting", (event, key, value) => {
+    const ok = settings.setSetting(key, value);
+    for (const win of BrowserWindow.getAllWindows()) {
+        if (win.isDestroyed() || win === panelWindow) continue;
+        win.webContents.send("riftcord:settings-changed", settings.store);
+    }
+    return ok;
+});
+
 ipcMain.handle("riftcord:open-data-folder", () => shell.openPath(DATA));
 ipcMain.handle("riftcord:reload", (event, target) => {
     if (target === "discord") {

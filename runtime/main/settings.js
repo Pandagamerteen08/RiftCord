@@ -51,6 +51,7 @@ function normalize(raw) {
         version: 1,
         safeMode: !!(raw && raw.safeMode),
         importedFrom: raw && typeof raw.importedFrom === "string" ? raw.importedFrom : undefined,
+        settingsPosition: raw && raw.settingsPosition === "bottom" ? "bottom" : "top",
         plugins
     };
 }
@@ -87,6 +88,15 @@ function setEnabled(name, enabled) {
     return save();
 }
 
+/** Set a RiftCord setting, such as where the settings entry sits. */
+function setSetting(key, value) {
+    if (key === "settingsPosition") {
+        store.settingsPosition = value === "bottom" ? "bottom" : "top";
+        return save();
+    }
+    return false;
+}
+
 /** Set one plugin option, such as deleteStyle or ignoreUsers. */
 function setOption(name, key, value) {
     if (typeof key !== "string" || !key || key === "enabled") return false;
@@ -112,5 +122,6 @@ module.exports = {
     save,
     setEnabled,
     setOption,
+    setSetting,
     store
 };

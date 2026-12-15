@@ -1,10 +1,10 @@
 "use strict";
 // Finds every plugin and returns the list.
 //
-// Three places are searched, in this order:
+// Places searched, in this order:
 //   1. this folder             built-in features (quickCss, themes)
-//   2. <data>/runtime/plugins  plugins shipped with this RiftCord build
-//   3. <data>/plugins          plugins the user adds by hand
+//   2. <data>/runtime/plugins  old builds kept shipped plugins here
+//   3. <data>/plugins          shipped plugins plus plugins a user adds
 //
 // A plugin is an object:
 //   name         settings id, matches settings.json       e.g. "messageLogger"
