@@ -14,6 +14,11 @@
  *
  * The name file is <dataDir>/betterSessions/sessions.json. It is per user and
  * can be edited by hand; the log says which session got which name.
+ *
+ * RiftCord extras (not in Vencord): a readable history at
+ * <dataDir>/logs/betterSessions.log, the option `historyLimit` to cap it, the
+ * option `notifyOnNew` for a desktop notice, and
+ * `RiftCord.betterSessions.history()` in the console.
  */
 
 const fs = require("fs");
@@ -55,6 +60,12 @@ module.exports = {
     start(ctx) {
         const backgroundCheck = !!ctx.option("backgroundCheck", false);
         const minutes = Math.max(1, Number(ctx.option("checkInterval", 20)) || 20);
+        // RiftCord extras.
+        const historyLimit = Math.max(1, Number(ctx.option("historyLimit", 50)) || 50);
+        const notifyOnNew = () => !!ctx.option("notifyOnNew", false);
+        const logFile = path.join(ctx.dataDir, "logs", "betterSessions.log");
+        const host = typeof window === "undefined" ? globalThis : window;
+        const root = (host.RiftCord = host.RiftCord || {});
 
         let store = readStore(ctx);
         let userId = null;
@@ -62,6 +73,37 @@ module.exports = {
         let stopped = false;
 
         const save = () => writeStore(ctx, store);
+
+        const api = {
+            history: () => {
+                const list = store._history;
+                return Array.isArray(list) ? list.slice() : [];
+            }
+        };
+        root.betterSessions = api;
+
+        // RiftCord extra: keep a readable history of new sessions.
+        const remember = (device, hash) => {
+            const entry = { at: new Date().toISOString(), session: String(hash).slice(0, 8), device };
+            const list = Array.isArray(store._history) ? store._history : (store._history = []);
+            list.push(entry);
+            while (list.length > historyLimit) list.shift();
+            try {
+                fs.mkdirSync(path.dirname(logFile), { recursive: true });
+                fs.appendFileSync(logFile, `${entry.at}  ${entry.session}  ${device}\n`);
+            } catch (error) {
+                ctx.log("betterSessions: cannot write the history file:", String(error));
+            }
+            if (notifyOnNew()) {
+                try {
+                    if (typeof Notification === "function") {
+                        new Notification("RiftCord: new Discord session", { body: device });
+                    }
+                } catch (error) {
+                    ctx.log("betterSessions: desktop notice failed:", String(error));
+                }
+            }
+        };
 
         const check = async rest => {
             if (stopped) return;
@@ -88,7 +130,9 @@ module.exports = {
                 if (!seen) {
                     own[hash] = { name: "", isNew: true, firstSeen: new Date().toISOString() };
                     found++;
-                    ctx.log("betterSessions: new session:", describe(session));
+                    const device = describe(session);
+                    ctx.log("betterSessions: new session:", device);
+                    remember(device, hash);
                 }
             }
 
@@ -138,6 +182,7 @@ module.exports = {
             stopWait();
             if (timer) clearInterval(timer);
             timer = null;
+            if (root.betterSessions === api) delete root.betterSessions;
         };
     }
 };

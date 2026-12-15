@@ -10,6 +10,10 @@
 //   1. paste files while the edit box is open (the Vencord shortcut too)
 //   2. a small upload button RiftCord adds to the edit bar itself
 // The upload path is the same one Discord uses, so no rule is bent.
+//
+// RiftCord extras: drop files on the edit box to add them while editing
+// (new behaviour), `maxFileSizeMb` refuses a file over a size you set
+// (0 = no limit), and `showButton` can hide the "+ file" button.
 
 const MAX = 10; // Discord's limit per message
 
@@ -30,6 +34,9 @@ module.exports = {
         let buttonTimer = null;
         const observer = new MutationObserver(scheduleButton);
 
+        const maxMb = () => Number(ctx.option("maxFileSizeMb", 0)) || 0;
+        const showButton = () => ctx.option("showButton", true) !== false;
+
         function report(text) {
             // The settings window has no toast yet, so the log is the channel.
             ctx.log("addAttachments:", text);
@@ -48,6 +55,20 @@ module.exports = {
 
         async function addFiles(message, files) {
             if (!files || !files.length) return;
+
+            const limit = maxMb();
+            if (limit > 0) {
+                const tooBig = Array.from(files).filter(file => file.size > limit * 1024 * 1024);
+                if (tooBig.length) {
+                    report(
+                        tooBig.map(file => file.name).join(", ") +
+                            " is larger than " +
+                            limit +
+                            " MB; raise maxFileSizeMb to allow it"
+                    );
+                    return;
+                }
+            }
 
             const existing = (message.attachments || []).length;
             const room = MAX - existing;
@@ -123,6 +144,27 @@ module.exports = {
             void addFiles(message, files);
         }
 
+        // --- 1b. Drop files on the edit box while editing (RiftCord extra) --
+
+        function onDragOver(event) {
+            if (!currentEdit()) return;
+            const types = event.dataTransfer && event.dataTransfer.types;
+            if (!types || !Array.from(types).includes("Files")) return;
+            event.preventDefault();
+        }
+
+        function onDrop(event) {
+            const message = currentEdit();
+            const files = event.dataTransfer && event.dataTransfer.files;
+            if (!message || !files || !files.length) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            void addFiles(message, files);
+        }
+
+        document.addEventListener("dragover", onDragOver, true);
+        document.addEventListener("drop", onDrop, true);
+
         // --- 2. A button in the edit bar ----------------------------------
 
         function pickFiles(message) {
@@ -138,6 +180,10 @@ module.exports = {
         }
 
         function addButton() {
+            if (!showButton()) {
+                for (const old of document.querySelectorAll(".riftcord-add-attachments")) old.remove();
+                return;
+            }
             const message = currentEdit();
             const bar = document.querySelector('[class*="channelTextArea"], [class*="textArea"]');
 
@@ -216,6 +262,8 @@ module.exports = {
 
         return () => {
             document.removeEventListener("paste", onPaste, true);
+            document.removeEventListener("dragover", onDragOver, true);
+            document.removeEventListener("drop", onDrop, true);
             observer.disconnect();
             if (buttonTimer) clearTimeout(buttonTimer);
             if (fillTimer) clearInterval(fillTimer);

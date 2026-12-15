@@ -6,6 +6,10 @@
  * store always answers "not muted". RiftCord cannot rewrite source, so it finds
  * the same store and makes its mute queries answer false for as long as the
  * plugin is on, then puts the original functions back.
+ *
+ * RiftCord extras: options guildList, listMode and logPatched, so the badge can
+ * be kept on only some servers, and a console helper
+ * RiftCord.mutedServersActivityBadge.status().
  */
 
 const STORE_NAME = "GuildMediaState";
@@ -26,7 +30,41 @@ module.exports = {
     authors: ["NiNoX", "RiftCord"],
 
     start(ctx) {
-        ctx.waitFor(
+        let cancelWaiting = null;
+        const patched = [];
+
+        /** Which servers get the forced "not muted" answer. */
+        function allowed(guildId) {
+            const list = String(ctx.option("guildList", "") || "")
+                .split(/[\s,]+/)
+                .filter(Boolean);
+            const mode = String(ctx.option("listMode", "all"));
+            if (list.length === 0 || mode === "all") return true;
+            const id = guildId && typeof guildId === "object" ? guildId.id : guildId;
+            const listed = id != null && list.includes(String(id));
+            return mode === "except" ? !listed : listed;
+        }
+
+        const helper = {
+            status: () => ({
+                patched: patched.slice(),
+                guildList: String(ctx.option("guildList", "") || "")
+                    .split(/[\s,]+/)
+                    .filter(Boolean),
+                listMode: String(ctx.option("listMode", "all")),
+                logPatched: !!ctx.option("logPatched", false)
+            })
+        };
+        try {
+            if (typeof window !== "undefined") {
+                window.RiftCord = window.RiftCord || {};
+                window.RiftCord.mutedServersActivityBadge = helper;
+            }
+        } catch {
+            // The console helper is optional.
+        }
+
+        cancelWaiting = ctx.waitFor(
             () => findStore(ctx),
             store => {
                 const names = new Set();
@@ -50,11 +88,16 @@ module.exports = {
                     return;
                 }
 
-                const patched = [];
                 for (const key of muted) {
                     try {
+                        ctx.patch(store, key, {
+                            instead: (args, original) =>
+                                allowed(args[0]) ? false : original(...args)
+                        });
                         patched.push(key);
-                        ctx.patch(store, key, { instead: () => false });
+                        if (ctx.option("logPatched", false)) {
+                            ctx.log("mutedServersActivityBadge patched:", key);
+                        }
                     } catch (error) {
                         ctx.log("mutedServersActivityBadge: cannot patch", key, String(error));
                     }
@@ -69,5 +112,20 @@ module.exports = {
                     ctx.log("mutedServersActivityBadge: GuildMediaStateStore not found, plugin stays off")
             }
         );
+
+        return () => {
+            if (cancelWaiting) cancelWaiting();
+            try {
+                if (
+                    typeof window !== "undefined" &&
+                    window.RiftCord &&
+                    window.RiftCord.mutedServersActivityBadge === helper
+                ) {
+                    delete window.RiftCord.mutedServersActivityBadge;
+                }
+            } catch {
+                // Nothing to clean.
+            }
+        };
     }
 };

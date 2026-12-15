@@ -9,6 +9,10 @@
  *
  * The panel is made of plain page elements, so it works without Discord's
  * React components, and it is removed again when the plugin stops.
+ *
+ * RiftCord extras: panel width, the side the button sits on, a title you
+ * choose, a filter box for the plugin list, and a short "Copied log path"
+ * state on the copy button.
  */
 
 const BUTTON_ID = "riftcord-toolbox-button";
@@ -21,7 +25,20 @@ module.exports = {
     authors: ["Vendicated", "AutumnVN", "RiftCord"],
 
     start(ctx) {
+        const widthPx = clamp(Number(ctx.option("widthPx", 230)), 180, 360);
+        const buttonSide = String(ctx.option("buttonSide", "left")) === "right" ? "right" : "left";
+        const showFilter = !!ctx.option("showFilter", true);
+        const titleText = String(ctx.option("titleText", "RiftCord toolbox") || "RiftCord toolbox");
+        const showCopiedHint = !!ctx.option("showCopiedHint", true);
+
         let panel = null;
+        const timers = new Set();
+        let filter = "";
+
+        function clamp(value, min, max) {
+            if (!Number.isFinite(value)) return min;
+            return Math.min(max, Math.max(min, value));
+        }
 
         function enabledPlugins() {
             const file = ctx.path.join(ctx.dataDir, "settings", "settings.json");
@@ -52,7 +69,7 @@ module.exports = {
 
             const title = document.createElement("div");
             title.className = "riftcord-toolbox-title";
-            title.textContent = "RiftCord toolbox";
+            title.textContent = titleText;
             box.appendChild(title);
 
             const native = window.RiftCordNative;
@@ -62,19 +79,27 @@ module.exports = {
                 box.appendChild(action("Reload Discord", () => native.reload("discord")));
             }
 
-            box.appendChild(
-                action("Copy log path", () => {
-                    const target = ctx.path.join(ctx.dataDir, "logs", "riftcord.log");
-                    try {
-                        if (navigator.clipboard) {
-                            navigator.clipboard.writeText(target);
-                        }
-                        ctx.log("vencordToolbox: log path", target);
-                    } catch (error) {
-                        ctx.log("vencordToolbox: copy failed:", String(error));
+            const copyPath = action("Copy log path", () => {
+                const target = ctx.path.join(ctx.dataDir, "logs", "riftcord.log");
+                try {
+                    if (navigator.clipboard) {
+                        navigator.clipboard.writeText(target);
                     }
-                })
-            );
+                    ctx.log("vencordToolbox: log path", target);
+                    if (showCopiedHint) {
+                        const old = copyPath.textContent;
+                        copyPath.textContent = "Copied log path";
+                        const id = setTimeout(() => {
+                            timers.delete(id);
+                            copyPath.textContent = old;
+                        }, 1400);
+                        timers.add(id);
+                    }
+                } catch (error) {
+                    ctx.log("vencordToolbox: copy failed:", String(error));
+                }
+            });
+            box.appendChild(copyPath);
 
             if (!!ctx.option("showPluginMenu", true)) {
                 const plugins = enabledPlugins();
@@ -87,10 +112,30 @@ module.exports = {
 
                 const list = document.createElement("div");
                 list.className = "riftcord-toolbox-list";
+                const rows = [];
                 for (const name of plugins) {
                     const row = document.createElement("span");
                     row.textContent = name;
+                    rows.push(row);
                     list.appendChild(row);
+                }
+
+                if (showFilter && plugins.length > 4) {
+                    const search = document.createElement("input");
+                    search.className = "riftcord-toolbox-filter";
+                    search.type = "text";
+                    search.placeholder = "Filter plugins";
+                    search.value = filter;
+                    const applyFilter = () => {
+                        filter = search.value.trim().toLowerCase();
+                        for (const row of rows) {
+                            const hit = !filter || row.textContent.toLowerCase().includes(filter);
+                            row.style.display = hit ? "" : "none";
+                        }
+                    };
+                    search.addEventListener("input", applyFilter);
+                    applyFilter();
+                    box.insertBefore(search, list);
                 }
                 box.appendChild(list);
             }
@@ -131,13 +176,13 @@ module.exports = {
             ctx.css(
                 "vencordToolbox",
                 [
-                    "#" + BUTTON_ID + "{position:fixed;left:36px;bottom:6px;z-index:2147483000;",
+                    "#" + BUTTON_ID + "{position:fixed;" + buttonSide + ":36px;bottom:6px;z-index:2147483000;",
                     "width:26px;height:26px;border-radius:50%;display:flex;align-items:center;",
                     "justify-content:center;font:600 13px/1 system-ui,sans-serif;color:#fff;",
                     "background:#4e5058;opacity:.35;cursor:pointer;user-select:none;",
                     "transition:opacity .15s ease}",
                     "#" + BUTTON_ID + ":hover{opacity:1}",
-                    "#" + PANEL_ID + "{position:fixed;z-index:2147483001;width:230px;overflow:auto;",
+                    "#" + PANEL_ID + "{position:fixed;z-index:2147483001;width:" + widthPx + "px;overflow:auto;",
                     "background:#1b1c20;border:1px solid #2b2d31;border-radius:8px;padding:8px;",
                     "box-shadow:0 8px 24px rgba(0,0,0,.4);font:400 12px/1.4 system-ui,sans-serif;",
                     "color:#dbdee1}",
@@ -147,6 +192,9 @@ module.exports = {
                     "font:inherit;cursor:pointer}",
                     ".riftcord-toolbox-action:hover{background:#2b2d31}",
                     ".riftcord-toolbox-heading{margin:8px 4px 4px;font-weight:700;color:#b5bac1}",
+                    ".riftcord-toolbox-filter{display:block;width:calc(100% - 8px);margin:0 4px 6px;",
+                    "padding:4px 6px;border:1px solid #2b2d31;border-radius:4px;background:#111214;",
+                    "color:#dbdee1;font:inherit}",
                     ".riftcord-toolbox-list{display:flex;flex-wrap:wrap;gap:3px;margin:0 4px 4px}",
                     ".riftcord-toolbox-list span{background:#232428;border-radius:3px;padding:1px 4px;",
                     "font-size:11px;color:#b5bac1}"
@@ -171,6 +219,9 @@ module.exports = {
         return () => {
             document.removeEventListener("keydown", onKey);
             document.removeEventListener("mousedown", onClickOutside, true);
+            for (const id of timers) clearTimeout(id);
+            timers.clear();
+            filter = "";
             close();
             const button = document.getElementById(BUTTON_ID);
             if (button) button.remove();

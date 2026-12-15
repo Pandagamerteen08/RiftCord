@@ -9,15 +9,22 @@
  * clipboard holds only a link and text is selected, it inserts the plain link
  * itself and stops Discord's masked-link paste.
  *
- * The insert goes through document.execCommand("insertText"), the same call an
- * ordinary typing paste uses, so Discord's editor keeps a valid document. If
- * the call is not supported, the event is left alone and Discord behaves as
- * before.
+ * Extra over Vencord:
+ *   - `stripQuery` (off): drop the ?query part before the link is inserted.
+ *   - `showNotice` (on): a small hint names what was inserted.
+ *   - `shiftBypasses` (on): hold Shift while pasting to leave Discord's own
+ *     masked-link paste alone.
  */
 
 // Only a bare link is touched. Text with words around a link keeps Discord's
 // normal behaviour.
 const LINK_ONLY = /^https?:\/\/\S+$/i;
+const NOTICE_CSS = [
+    ".riftcord-nomasked-notice{position:fixed;left:50%;bottom:72px;",
+    "transform:translateX(-50%);z-index:2147483000;background:#23252b;",
+    "color:#e6e7ea;border:1px solid #33363d;border-radius:6px;padding:4px 10px;",
+    "font:600 12px/1.4 system-ui,sans-serif;pointer-events:none}"
+].join("");
 
 module.exports = {
     name: "noMaskedUrlPaste",
@@ -26,6 +33,34 @@ module.exports = {
     authors: ["CatNoir", "RiftCord"],
 
     start(ctx) {
+        const stripQuery = () => !!ctx.option("stripQuery", false);
+        const showNotice = () => !!ctx.option("showNotice", true);
+        const shiftBypasses = () => !!ctx.option("shiftBypasses", true);
+
+        let notice = null;
+        let noticeTimer = null;
+
+        const clearNotice = () => {
+            if (noticeTimer) {
+                clearTimeout(noticeTimer);
+                noticeTimer = null;
+            }
+            if (notice) {
+                notice.remove();
+                notice = null;
+            }
+        };
+
+        const showHint = text => {
+            if (!showNotice()) return;
+            clearNotice();
+            notice = document.createElement("div");
+            notice.className = "riftcord-nomasked-notice";
+            notice.textContent = text;
+            (document.body || document.documentElement).appendChild(notice);
+            noticeTimer = setTimeout(clearNotice, 1400);
+        };
+
         const onPaste = event => {
             const target = event.target;
             if (!target || typeof target.closest !== "function") return;
@@ -34,15 +69,22 @@ module.exports = {
             const editor = target.closest('textarea, [contenteditable="true"]');
             if (!editor) return;
 
+            // Shift lets Discord paste its own way.
+            if (shiftBypasses() && event.shiftKey) return;
+
             const clipboard = event.clipboardData;
             if (!clipboard) return;
 
-            const text = String(clipboard.getData("text") || "").trim();
+            let text = String(clipboard.getData("text") || "").trim();
             if (!LINK_ONLY.test(text)) return;
 
             // Vencord changes only the case where a selection is expanded.
             const selection = window.getSelection();
             if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return;
+
+            if (stripQuery()) {
+                text = text.replace(/^([^?#]*)[?#].*$/, "$1");
+            }
 
             let inserted = false;
             try {
@@ -60,11 +102,17 @@ module.exports = {
 
             event.preventDefault();
             event.stopImmediatePropagation();
+            showHint("Bare link inserted");
         };
 
+        ctx.css("noMaskedUrlPaste", NOTICE_CSS);
         document.addEventListener("paste", onPaste, true);
         ctx.log("noMaskedUrlPaste ready");
 
-        return () => document.removeEventListener("paste", onPaste, true);
+        return () => {
+            document.removeEventListener("paste", onPaste, true);
+            clearNotice();
+            ctx.removeCss("noMaskedUrlPaste");
+        };
     }
 };

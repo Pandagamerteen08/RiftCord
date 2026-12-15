@@ -8,9 +8,16 @@
 // The rules live in settings.json, so an imported Vencord file works:
 //   plugins.textReplace.stringRules = [{ find, replace, onlyIfIncludes, ... }]
 //   plugins.textReplace.regexRules  = [{ find, replace, onlyIfIncludes, ... }]
+//
+// RiftCord extras: caseSensitiveStrings, trimResult, maxMessageLength and
+// historySize options, and RiftCord.textReplace.history() / .last() / .count().
 
 // Vencord's own channel for sharing rules. Rules are not applied there.
 const RULES_CHANNEL = "1102784112584040479";
+
+function escapeRegExp(text) {
+    return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 function stringToRegex(text) {
     const match = String(text).match(/^(\/)?(.+?)(?:\/([gimsuyv]*))?$/);
@@ -25,14 +32,22 @@ function stringToRegex(text) {
 }
 
 /** The same order Vencord uses: simple rules first, then regex rules. */
-function applyRules(content, stringRules, regexRules) {
+function applyRules(content, stringRules, regexRules, options = {}) {
     if (typeof content !== "string" || content.length === 0) return content;
+
+    const caseSensitive = options.caseSensitiveStrings !== false;
 
     for (const rule of stringRules) {
         if (!rule || !rule.find) continue;
         if (rule.onlyIfIncludes && !content.includes(rule.onlyIfIncludes)) continue;
         const replacement = String(rule.replace == null ? "" : rule.replace).replaceAll("\\n", "\n");
-        content = ` ${content} `.replaceAll(rule.find, replacement).replace(/^\s|\s$/g, "");
+        const padded = ` ${content} `;
+        if (caseSensitive) {
+            content = padded.replaceAll(rule.find, replacement);
+        } else {
+            content = padded.replace(new RegExp(escapeRegExp(String(rule.find)), "gi"), () => replacement);
+        }
+        content = content.replace(/^\s|\s$/g, "");
     }
 
     for (const rule of regexRules) {
@@ -46,7 +61,7 @@ function applyRules(content, stringRules, regexRules) {
         }
     }
 
-    return content.trim();
+    return options.trimResult === false ? content : content.trim();
 }
 
 module.exports = {
@@ -61,18 +76,55 @@ module.exports = {
             return Array.isArray(value) ? value.filter(rule => rule && typeof rule === "object") : [];
         };
 
+        const ruleOptions = () => ({
+            caseSensitiveStrings: ctx.option("caseSensitiveStrings", true) !== false,
+            trimResult: ctx.option("trimResult", true) !== false
+        });
+        const maxLength = () => Math.max(0, Number(ctx.option("maxMessageLength", 0)) || 0);
+        const historySize = () => Math.max(0, Math.min(100, Number(ctx.option("historySize", 10)) || 0));
+
+        const history = [];
+        let rewrittenCount = 0;
+        let overLimitWarned = false;
+
+        const apply = text => applyRules(String(text), list("stringRules"), list("regexRules"), ruleOptions());
+
         const rewrite = (channelId, message) => {
             if (!message || typeof message.content !== "string") return;
             if (channelId === RULES_CHANNEL) return;
             const before = message.content;
-            const after = applyRules(before, list("stringRules"), list("regexRules"));
-            if (after !== before) message.content = after;
+            const after = apply(before);
+            if (after === before) return;
+
+            const limit = maxLength();
+            if (limit > 0 && after.length > limit) {
+                if (!overLimitWarned) {
+                    overLimitWarned = true;
+                    ctx.log(
+                        "textReplace: rewritten text is " + after.length + " characters, over maxMessageLength " +
+                            limit + "; message left unchanged"
+                    );
+                }
+                return;
+            }
+
+            message.content = after;
+            rewrittenCount++;
+
+            const size = historySize();
+            if (size > 0) {
+                history.push({ at: new Date().toISOString(), channelId, before, after });
+                while (history.length > size) history.shift();
+            }
         };
 
         // A console helper, so a rule can be tested without sending a message.
         const root = window.RiftCord || (window.RiftCord = {});
         root.textReplace = {
-            apply: text => applyRules(String(text), list("stringRules"), list("regexRules"))
+            apply,
+            history: () => history.slice(),
+            last: () => history[history.length - 1] || null,
+            count: () => rewrittenCount
         };
 
         const cancel = ctx.waitFor(

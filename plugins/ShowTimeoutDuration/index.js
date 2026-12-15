@@ -11,12 +11,16 @@
  *
  * Discord modules: MessageStore (getMessage), ChannelStore (getChannel),
  * GuildMemberStore (getMember).
+ *
+ * RiftCord extras: `showSeconds` can drop the seconds, `labelText` sets the
+ * words after the time, `accentColor` sets the countdown colour, and the new
+ * behaviour is `copyOnClick`: click a countdown to copy when the timeout ends.
  */
 
 const CLASS = "riftcord-std-label";
 const ROW = 'li[id^="chat-messages-"]';
 
-function format(ms) {
+function format(ms, withSeconds = true) {
     const total = Math.max(0, Math.floor(ms / 1000));
     const days = Math.floor(total / 86400);
     const hours = Math.floor((total % 86400) / 3600);
@@ -25,8 +29,8 @@ function format(ms) {
 
     if (days > 0) return days + "d " + hours + "h";
     if (hours > 0) return hours + "h " + minutes + "m";
-    if (minutes > 0) return minutes + "m " + seconds + "s";
-    return seconds + "s";
+    if (minutes > 0) return withSeconds ? minutes + "m " + seconds + "s" : minutes + "m";
+    return withSeconds ? seconds + "s" : "<1m";
 }
 
 module.exports = {
@@ -39,6 +43,11 @@ module.exports = {
         // Vencord stores "tooltip" or "ssalggnikool" (inline). Keep both.
         const style = String(ctx.option("displayStyle", "ssalggnikool"));
         const inline = style !== "tooltip";
+        const showSeconds = ctx.option("showSeconds", true) !== false;
+        const copyOnClick = ctx.option("copyOnClick", true) !== false;
+        const labelText = String(ctx.option("labelText", " timeout remaining"));
+        const accentChoice = String(ctx.option("accentColor", ""));
+        const accentColor = /^#[0-9a-fA-F]{3,8}$/.test(accentChoice) ? accentChoice : "";
 
         const stores = { messages: null, channels: null, members: null };
         const spans = new WeakMap();
@@ -50,7 +59,9 @@ module.exports = {
             "showTimeoutDuration",
             [
                 "." + CLASS + "{margin-left:6px;font-size:11px;line-height:14px;",
-                "color:var(--status-danger,#f23f43);font-weight:600;white-space:nowrap}"
+                (accentColor ? "color:" + accentColor + ";" : "color:var(--status-danger,#f23f43);"),
+                "font-weight:600;white-space:nowrap}",
+                "." + CLASS + "[data-copy=1]{cursor:pointer}"
             ].join("")
         );
 
@@ -115,7 +126,7 @@ module.exports = {
                 return;
             }
 
-            const text = format(end - Date.now()) + " timeout remaining";
+            const text = format(end - Date.now(), showSeconds) + labelText;
 
             if (!inline) {
                 // "Tooltip" style: put the time on the timeout icon's title.
@@ -134,6 +145,27 @@ module.exports = {
                 const name = row.querySelector('[id^="message-username-"]');
                 const parent = name && name.parentElement ? name.parentElement : row;
                 parent.appendChild(span);
+            }
+            if (copyOnClick) {
+                span.dataset.copy = "1";
+                if (!span.__riftcordCopy) {
+                    span.__riftcordCopy = true;
+                    span.addEventListener("click", event => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        const until = timeoutEnd(row);
+                        if (!until) return;
+                        const line = "Timed out until " + new Date(until).toLocaleString();
+                        try {
+                            navigator.clipboard.writeText(line);
+                            ctx.log("showTimeoutDuration: copied", line);
+                        } catch {
+                            ctx.log("showTimeoutDuration: cannot copy the time");
+                        }
+                    });
+                }
+            } else {
+                delete span.dataset.copy;
             }
             if (span.textContent !== text) span.textContent = text;
         }

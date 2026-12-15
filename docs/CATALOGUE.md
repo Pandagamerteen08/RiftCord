@@ -20,6 +20,7 @@
 | BiggerStreamPreview | biggerStreamPreview | Click a stream preview to see it large. |
 | BlurNsfw | blurNsfw | Blurs attachments in NSFW channels until you move the mouse over them. |
 | CallTimer | callTimer | Shows how long you have been in the current voice call. |
+| ChannelNotes | channelNotes | Private notes for every channel, with a small button in the channel header. |
 | CharacterCounter | characterCounter | Shows how many characters are in the chat box, with a colour near the limit. |
 | ClearURLs | clearURLs | Removes tracking parameters from links before a message is sent or edited. |
 | ClientTheme | clientTheme | The old Discord client theme experiment: picks every neutral colour from one colour. |
@@ -46,11 +47,11 @@
 | FakeNitro | fakeNitro | Sends fake emoji and stickers, unlocks client themes, app icons and stream quality, and falls back to text when an emoji picture fails. |
 | FakeProfileThemes | fakeProfileThemes | Gives profiles a two-colour theme from colours hidden in the bio. No Nitro needed. |
 | FavEmojiFirst | favEmojiFirst | Puts your favorite emoji first in the emoji autocomplete. |
-| FixCodeblockGap | fixCodeblockGap | Removes the empty line between a code block and the text below it. |
-| FixImagesQuality | fixImagesQuality | Loads images at their original quality. In the image viewer the full picture is used. |
-| FixSpotifyEmbeds | fixSpotifyEmbeds | Sets the volume of Spotify embeds. Needs the main process, so it is off for now. |
-| ForceOwnerCrown | forceOwnerCrown | Shows the server owner's crown even where Discord hides it. |
-| FriendInvites | friendInvites | Friend invite links. Waiting on a slash command API; Discord may have removed the feature. |
+| FixCodeblockGap | fixCodeblockGap | Removes the empty line after a code block. Extra: a Copy button on code blocks. |
+| FixImagesQuality | fixImagesQuality | Loads images at their original quality. Extra: size cap and broken-image fallback. |
+| FixSpotifyEmbeds | fixSpotifyEmbeds | Spotify embeds: volume needs the main process. Extra: open chip and dim mode. |
+| ForceOwnerCrown | forceOwnerCrown | Shows the server owner's crown everywhere. Extra: colour, size and click to copy id. |
+| FriendInvites | friendInvites | Friend invite links: status and optional console helpers. Discord may have removed the feature. |
 | FullSearchContext | fullSearchContext | Right-click a search result for copy link, copy text, copy author ID and jump. |
 | GameActivityToggle | gameActivityToggle | A gamepad button next to Mute and Deafen that turns game activity on or off. |
 | GifPaste | gifPaste | Puts a GIF link in the chat box when you click it, instead of sending it at once. |
@@ -66,11 +67,12 @@
 | ImplicitRelationships | implicitRelationships | Shows people you share servers with but are not friends with, in the friends page. |
 | IrcColors | ircColors | Gives every user a unique username colour in chat, like an IRC client. |
 | JumpToTop | jumpToTop | Adds a button to the channel header that jumps to the first message. |
-| KeepCurrentChannel | keepCurrentChannel | Takes you back to the channel you were in before a restart or an account switch. |
+| KeepCurrentChannel | keepCurrentChannel | Takes you back to the channel you were in before a restart or an account switch, with a visited history. |
 | LoadingQuotes | loadingQuotes | Replaces the quote on Discord's loading screen. Add your own with the additional quotes option. |
 | MemberCount | memberCount | Shows online members, total members and members in voice at the top of the member list. |
 | MentionAvatars | mentionAvatars | Shows the avatar next to a user mention and the role icon next to a role mention. |
 | MessageClickActions | messageClickActions | Hold Backspace and click to delete a message. Double click to edit or reply. |
+| MessageDrafts | messageDrafts | Keeps a draft per channel, so switching channel never loses what you typed. |
 | MessageLatency | messageLatency | Marks messages that took longer than your threshold to arrive. |
 | MessageLinkPreview | messageLinkEmbeds | Shows a preview of Discord message links. |
 | MessageLogger | messageLogger | Keeps deleted messages and old edits, shows them in the chat, and copies or exports them. |
@@ -83,7 +85,7 @@
 | NoDevtoolsWarning | noDevtoolsWarning | Removes Discord's 'HOLD UP' console banner when devtools opens. |
 | NoF1 | noF1 | F1 no longer opens Discord's help window. |
 | NoMaskedUrlPaste | noMaskedUrlPaste | Pasting a link over selected text inserts the bare link, not a masked one. |
-| NoMiddleClickPaste | noMiddleClickPaste | Stops Linux middle-click paste from dropping text into Discord (Linux only). |
+| NoMiddleClickPaste | noMiddleClickPaste | Stops middle-click paste from dropping text into Discord (Linux, or forced). |
 | NoMosaic | noMosaic | Shows pictures and videos one under another at full width instead of in a tile grid. |
 | NoOnboardingDelay | noOnboardingDelay | Skips the three second wait before the server welcome screen lets you start. |
 | NoPendingCount | noPendingCount | Hides the red numbers for friend requests, message requests and Nitro offers. |
@@ -109,6 +111,7 @@
 | PreviewMessage | previewMessage | Shows a local preview of your draft message and files. Nothing is sent. |
 | QuickMention | quickMention | Adds a small mention button to each message that puts the author's mention in the chat box. |
 | QuickReply | quickReply | Reply with Ctrl+Up/Down, edit your own messages with Ctrl+Shift+Up/Down. |
+| QuickSwitcherPlus | quickSwitcherPlus | A faster switcher: press Ctrl+Shift+K, type a name, press Enter. Recent channels first. |
 | ReactErrorDecoder | reactErrorDecoder | Turns a minified React error into the real error text in the console. |
 | ReadAllNotificationsButton | readAllNotificationsButton | Marks every server as read with one button above the server list. |
 | RelationshipNotifier | relationshipNotifier | Tells you when a friend, group chat or server removes you, online or offline. |

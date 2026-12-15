@@ -4,22 +4,40 @@
 // Vencord patches Discord's reply component to add a timestamp next to the
 // replied message. RiftCord has no component patch, so this file watches the
 // chat and adds the same timestamp as a small span. No settings in Vencord, so
-// none here.
+// none there; RiftCord adds its own:
+//   use24Hour      - 24-hour clock (default off)
+//   showSeconds    - include seconds (default off)
+//   alwaysShowDate - show the date even for today's replies (default off)
+//   Click the stamp to copy the full date and time of the replied message.
 
 const REPLY = '[class*="repliedMessage"]';
 const STAMP = "riftcord-reply-ts";
 const LINK = 'a[href*="/channels/"]';
 
 /** Format a date the way Vencord's DateUtils does: time today, date before. */
-function format(when, now) {
+function format(when, now, options = {}) {
     if (Number.isNaN(when.getTime())) return null;
-    const time = when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const time = when.toLocaleTimeString([], {
+        hour: "numeric",
+        minute: "2-digit",
+        ...(options.showSeconds ? { second: "2-digit" } : {}),
+        hour12: !options.use24Hour
+    });
     const sameDay =
         when.getFullYear() === now.getFullYear() &&
         when.getMonth() === now.getMonth() &&
         when.getDate() === now.getDate();
-    if (sameDay) return time;
+    if (sameDay && !options.alwaysShowDate) return time;
     return when.toLocaleDateString([], { month: "numeric", day: "numeric" }) + ", " + time;
+}
+
+/** The full date and time, for the tooltip and the copy click. */
+function fullStamp(when) {
+    return (
+        when.toLocaleDateString([], { year: "numeric", month: "long", day: "numeric" }) +
+        ", " +
+        when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+    );
 }
 
 /** Message id and channel id from a reply link, or null. */
@@ -62,18 +80,30 @@ module.exports = {
             return messageStore;
         };
 
+        const readOptions = () => ({
+            use24Hour: !!ctx.option("use24Hour", false),
+            showSeconds: !!ctx.option("showSeconds", false),
+            alwaysShowDate: !!ctx.option("alwaysShowDate", false)
+        });
+
+        const stampFrom = when => {
+            const options = readOptions();
+            const text = format(when, new Date(), options);
+            return text ? { text, full: fullStamp(when) } : null;
+        };
+
         function stampFor(reply) {
             // 1. The message Discord already has in its store.
             const ids = idsFrom(reply.querySelector(LINK));
             const store = findStore();
             if (ids && store) {
                 const message = store.getMessage(ids.channelId, ids.messageId);
-                if (message && message.timestamp) return format(new Date(message.timestamp), new Date());
+                if (message && message.timestamp) return stampFrom(new Date(message.timestamp));
             }
 
             // 2. The reply preview sometimes carries its own <time> element.
             const time = reply.querySelector("time[datetime]");
-            if (time) return format(new Date(time.getAttribute("datetime")), new Date());
+            if (time) return stampFrom(new Date(time.getAttribute("datetime")));
 
             return null;
         }
@@ -82,13 +112,32 @@ module.exports = {
             if (!reply.isConnected) return;
             if (reply.querySelector("." + STAMP)) return;
 
-            const text = stampFor(reply);
-            if (!text) return;
+            const stamp = stampFor(reply);
+            if (!stamp || !stamp.text) return;
 
             const span = document.createElement("span");
             span.className = STAMP;
-            span.textContent = "[" + text + "]";
-            span.title = "RiftCord: time of the replied message";
+            span.textContent = "[" + stamp.text + "]";
+            span.title = "Replied at " + stamp.full + " (click to copy)";
+            span.style.cursor = "pointer";
+            // RiftCord extra: a click copies the full date and time.
+            span.addEventListener("click", event => {
+                event.stopPropagation();
+                let ok = false;
+                try {
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(stamp.full);
+                        ok = true;
+                    }
+                } catch {
+                    ok = false;
+                }
+                ctx.log(
+                    ok
+                        ? "replyTimestamp: copied " + stamp.full
+                        : "replyTimestamp: clipboard refused, reply time is " + stamp.full
+                );
+            });
             reply.appendChild(span);
         }
 

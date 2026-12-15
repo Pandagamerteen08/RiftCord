@@ -7,6 +7,13 @@
  * in an NSFW channel. RiftCord has no source rewrite, so it puts the class on
  * the body while the selected channel is NSFW, and the CSS does the blur.
  * Only images and paused videos inside the chat match the rule.
+ *
+ * RiftCord extras (not in Vencord):
+ *   - revealMode: "hover" (blur clears under the mouse, as before) or "click"
+ *     (the picture stays blurred until you click it, and a second click blurs
+ *     it again).
+ *   - blurVideos: set it to false to blur only pictures and leave paused
+ *     videos clear.
  */
 
 module.exports = {
@@ -18,12 +25,19 @@ module.exports = {
     start(ctx) {
         let channels = null;
         let selected = null;
-        let lastAmount = -1;
+        let lastSettings = "";
 
         const amount = () => {
             const value = Number(ctx.option("blurAmount", 10));
             return Number.isFinite(value) ? Math.max(0, value) : 10;
         };
+
+        const revealMode = () => {
+            const value = String(ctx.option("revealMode", "hover") || "hover");
+            return value === "click" ? "click" : "hover";
+        };
+
+        const blurVideos = () => ctx.option("blurVideos", true) !== false;
 
         const ignoredIds = () =>
             String(ctx.option("ignoredChannels", "") || "")
@@ -31,17 +45,27 @@ module.exports = {
                 .filter(Boolean);
 
         function writeCss(pixels) {
-            ctx.css(
-                "blurNsfw",
-                [
-                    'body.riftcord-nsfw [class*="messagesWrapper"] [class*="imageContainer"],',
-                    'body.riftcord-nsfw [class*="messagesWrapper"] [class*="wrapperPaused"]{',
-                    "filter:blur(" + pixels + "px)!important;transition:filter .2s ease}",
-                    'body.riftcord-nsfw [class*="messagesWrapper"] [class*="imageContainer"]:hover,',
-                    'body.riftcord-nsfw [class*="messagesWrapper"] [class*="wrapperPaused"]:hover{',
+            const prefix = 'body.riftcord-nsfw [class*="messagesWrapper"] ';
+            const items = ['[class*="imageContainer"]'];
+            if (blurVideos()) items.push('[class*="wrapperPaused"]');
+
+            const parts = [
+                items.map(item => prefix + item).join(",") + "{",
+                "filter:blur(" + pixels + "px)!important;transition:filter .2s ease}"
+            ];
+
+            if (revealMode() === "click") {
+                parts.push(
+                    'body.riftcord-nsfw.riftcord-nsfw-click [class*="messagesWrapper"] .riftcord-nsfw-shown{filter:blur(0)!important}'
+                );
+            } else {
+                parts.push(
+                    items.map(item => prefix + item + ":hover").join(",") + "{",
                     "filter:blur(0)!important}"
-                ].join("")
-            );
+                );
+            }
+
+            ctx.css("blurNsfw", parts.join(""));
         }
 
         /** Same rule as Vencord's shouldBlur. */
@@ -70,9 +94,22 @@ module.exports = {
         }
 
         function apply() {
-            const on = shouldBlur();
-            if (document.body) document.body.classList.toggle("riftcord-nsfw", on);
+            if (!document.body) return;
+            document.body.classList.toggle("riftcord-nsfw", shouldBlur());
+            document.body.classList.toggle("riftcord-nsfw-click", revealMode() === "click");
         }
+
+        // Extra: in click mode, a click on a blurred picture reveals it, and a
+        // second click hides it again.
+        const onRevealClick = event => {
+            if (revealMode() !== "click") return;
+            const target = event.target;
+            if (!target || typeof target.closest !== "function") return;
+            const holder = target.closest('[class*="imageContainer"], [class*="wrapperPaused"]');
+            if (!holder) return;
+            holder.classList.toggle("riftcord-nsfw-shown");
+        };
+        document.addEventListener("click", onRevealClick, true);
 
         const stopWaiting = ctx.waitFor(
             () => {
@@ -81,10 +118,10 @@ module.exports = {
                 return channels && selected ? { channels, selected } : null;
             },
             () => {
+                lastSettings = JSON.stringify([amount(), revealMode(), blurVideos()]);
                 writeCss(amount());
-                lastAmount = amount();
                 apply();
-                ctx.log("blurNsfw ready, blur", amount(), "px");
+                ctx.log("blurNsfw ready, blur", amount(), "px,", revealMode());
             },
             { interval: 250 }
         );
@@ -92,10 +129,10 @@ module.exports = {
         // A light poll covers channel switches, a theme change of the option and
         // Discord re-rendering the chat. It never touches the DOM unless needed.
         const timer = setInterval(() => {
-            const pixels = amount();
-            if (pixels !== lastAmount) {
-                lastAmount = pixels;
-                writeCss(pixels);
+            const settingsKey = JSON.stringify([amount(), revealMode(), blurVideos()]);
+            if (settingsKey !== lastSettings) {
+                lastSettings = settingsKey;
+                writeCss(amount());
             }
             apply();
         }, 1000);
@@ -103,7 +140,13 @@ module.exports = {
         return () => {
             stopWaiting();
             clearInterval(timer);
-            if (document.body) document.body.classList.remove("riftcord-nsfw");
+            document.removeEventListener("click", onRevealClick, true);
+            if (document.body) {
+                document.body.classList.remove("riftcord-nsfw", "riftcord-nsfw-click");
+            }
+            for (const node of document.querySelectorAll(".riftcord-nsfw-shown")) {
+                node.classList.remove("riftcord-nsfw-shown");
+            }
             ctx.removeCss("blurNsfw");
         };
     }

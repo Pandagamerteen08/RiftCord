@@ -7,6 +7,9 @@
  * Discord's message actions and cleans the text there, then sends it on.
  * The rules come from the ClearURLs project and are cached on disk, so an
  * offline start still has rules from the last run.
+ *
+ * Extra, not in Vencord: options extraParams (always removed), cleanOnPaste
+ * (clean a link as it is pasted) and logCleaned, plus the paste handler.
  */
 
 const RULES_URL = "https://raw.githubusercontent.com/ClearURLs/Rules/master/data.min.json";
@@ -21,7 +24,16 @@ module.exports = {
     start(ctx) {
         let rules = [];
         let stopped = false;
+        let cleanedCount = 0;
         const cacheFile = ctx.path.join(ctx.dataDir, "clearURLs", "rules.json");
+
+        const extraParams = () =>
+            String(ctx.option("extraParams", ""))
+                .split(/[\s,;]+/)
+                .map(name => name.trim())
+                .filter(Boolean);
+        const cleanOnPaste = () => !!ctx.option("cleanOnPaste", false);
+        const logCleaned = () => !!ctx.option("logCleaned", false);
 
         function buildRules(data) {
             const providers = (data && data.providers) || {};
@@ -97,12 +109,48 @@ module.exports = {
                 }
             }
 
+            // Extra params the user always wants gone, whatever the host.
+            const extras = extraParams();
+            if (extras.length > 0) {
+                const toDelete = [];
+                url.searchParams.forEach((_, param) => {
+                    if (extras.includes(param)) toDelete.push(param);
+                });
+                for (const param of toDelete) url.searchParams.delete(param);
+            }
+
             return url.toString();
         }
 
         function cleanText(text) {
             if (typeof text !== "string" || !/https?:\/\//.test(text)) return text;
             return text.replace(URL_PATTERN, match => replacer(match));
+        }
+
+        /** Clean a link as it is pasted into the chat box. Off by default. */
+        function onPaste(event) {
+            if (!cleanOnPaste()) return;
+            try {
+                const data = event.clipboardData || (typeof window !== "undefined" && window.clipboardData);
+                if (!data || typeof data.getData !== "function") return;
+                const text = data.getData("text/plain") || data.getData("text") || "";
+                if (!text || !/https?:\/\//.test(text)) return;
+                const cleaned = cleanText(text);
+                if (cleaned === text) return;
+                if (typeof document.execCommand !== "function") return;
+
+                event.preventDefault();
+                event.stopPropagation();
+                const inserted = document.execCommand("insertText", false, cleaned);
+                if (inserted) {
+                    cleanedCount++;
+                    if (logCleaned()) ctx.log("clearURLs: cleaned a pasted link");
+                } else {
+                    ctx.log("clearURLs: cannot replace the pasted text in this window");
+                }
+            } catch (error) {
+                ctx.log("clearURLs: paste handler failed:", String(error));
+            }
         }
 
         function cleanMessage(message) {
@@ -139,10 +187,12 @@ module.exports = {
         );
 
         loadRules();
+        document.addEventListener("paste", onPaste, true);
 
         return () => {
             stopped = true;
             stopWaiting();
+            document.removeEventListener("paste", onPaste, true);
             rules = [];
             ctx.removeCss("clearURLs");
         };

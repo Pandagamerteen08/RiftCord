@@ -15,6 +15,12 @@
  * The Google endpoint is the same one Vencord calls, with the same key.
  * DeepL and Kagi need Vencord's native helper, which RiftCord does not have
  * yet, so they fall back to Google and say so in the log.
+ *
+ * Extra options (not in Vencord): `copyTranslation` (default true) adds a
+ * Copy button to the result box, `showSourceLabel` (default true) shows the
+ * "Translated from" line, and `autoCloseMs` (default 0 = never) closes the box
+ * on its own. Extra behaviour: click Copy to put the translation on the
+ * clipboard.
  */
 
 const GOOGLE_URL = "https://translate-pa.googleapis.com/v1/translate";
@@ -89,6 +95,12 @@ module.exports = {
         let result = null;
         let menuHandler = null;
         let contextHandler = null;
+        let closeTimer = null;
+
+        // Extra options. Their defaults keep the old behaviour exactly.
+        const showCopy = !!ctx.option("copyTranslation", true);
+        const showSource = !!ctx.option("showSourceLabel", true);
+        const autoCloseMs = Math.max(0, Math.min(600_000, Number(ctx.option("autoCloseMs", 0)) || 0));
 
         ctx.css(
             "translate",
@@ -103,11 +115,18 @@ module.exports = {
                 "color:var(--text-normal,#dbdee1);white-space:pre-wrap}",
                 ".rc-tr-box .rc-tr-source{display:block;font-size:11px;opacity:.6;margin-bottom:4px}",
                 ".rc-tr-close{float:right;cursor:pointer;opacity:.6;margin-left:8px}",
-                ".rc-tr-close:hover{opacity:1}"
+                ".rc-tr-close:hover{opacity:1}",
+                ".rc-tr-copy{float:right;cursor:pointer;opacity:.7;margin-left:8px;font-size:11px;",
+                "border:1px solid currentColor;border-radius:4px;padding:0 5px}",
+                ".rc-tr-copy:hover{opacity:1}"
             ].join("")
         );
 
         function closeResult() {
+            if (closeTimer) {
+                clearTimeout(closeTimer);
+                closeTimer = null;
+            }
             if (result) result.remove();
             result = null;
         }
@@ -123,13 +142,42 @@ module.exports = {
             close.textContent = "×";
             close.addEventListener("click", closeResult);
 
-            const source = document.createElement("span");
-            source.className = "rc-tr-source";
-            source.textContent = "Translated from " + (value.sourceLanguage || "auto");
+            box.append(close);
 
-            box.append(close, source, document.createTextNode(value.text));
+            if (showCopy) {
+                const copy = document.createElement("span");
+                copy.className = "rc-tr-copy";
+                copy.textContent = "Copy";
+                copy.title = "Copy the translation";
+                copy.addEventListener("click", () => {
+                    const text = value.text || "";
+                    try {
+                        if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(text).catch(() => ctx.log("translate: copy failed"));
+                        } else {
+                            ctx.log("translate: copied text:", text);
+                        }
+                    } catch (error) {
+                        ctx.log("translate: copy failed:", String(error));
+                    }
+                });
+                box.append(copy);
+            }
+
+            if (showSource) {
+                const source = document.createElement("span");
+                source.className = "rc-tr-source";
+                source.textContent = "Translated from " + (value.sourceLanguage || "auto");
+                box.append(source);
+            }
+
+            box.append(document.createTextNode(value.text));
             anchor.insertAdjacentElement("afterend", box);
             result = box;
+
+            if (autoCloseMs > 0) {
+                closeTimer = setTimeout(closeResult, autoCloseMs);
+            }
         }
 
         function closeMenu() {

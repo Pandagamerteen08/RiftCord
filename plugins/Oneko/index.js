@@ -9,11 +9,17 @@
  * code from the network. The movement, the sprite frames and the idle actions
  * are copied from oneko.js, and only the picture is loaded from the same
  * address Vencord uses.
+ *
+ * RiftCord extras: `speed` (10) and `size` (32 px) change the walk and the
+ * scale; `pauseWhenHidden` (on) stops the animation while the window is
+ * minimised or hidden; `summonShortcut` (on) brings the cat to the pointer
+ * with Ctrl+Shift+click, which helps when it is lost behind a window.
  */
 
 const GIF = "https://raw.githubusercontent.com/adryd325/oneko.js/14bab15a755d0e35cd4ae19c931d96d306f99f42/oneko.gif";
 
-// Frame numbers, as in oneko.js. Each 32 by 32 frame is placed by its offset.
+// Frame numbers, as in oneko.js. Each frame is placed by its offset, in units
+// of the cat size.
 const SPRITES = {
     idle: [[-3, -3]],
     alert: [[-7, -3]],
@@ -34,7 +40,8 @@ const SPRITES = {
     NW: [[-1, 0], [-1, -1]]
 };
 
-const SPEED = 10;
+const DEFAULT_SPEED = 10;
+const DEFAULT_SIZE = 32;
 
 module.exports = {
     name: "oneko",
@@ -45,16 +52,30 @@ module.exports = {
     start(ctx) {
         if (document.getElementById("oneko")) return;
 
+        const readNumber = (key, fallback, min, max) => {
+            const value = Number(ctx.option(key, fallback));
+            if (!Number.isFinite(value)) return fallback;
+            return Math.min(Math.max(value, min), max);
+        };
+
+        const speed = readNumber("speed", DEFAULT_SPEED, 1, 40);
+        const size = readNumber("size", DEFAULT_SIZE, 16, 64);
+        const pauseWhenHidden = !!ctx.option("pauseWhenHidden", true);
+        const summonShortcut = !!ctx.option("summonShortcut", true);
+        // The picture is 32 px frames; a bigger cat is scaled with a transform.
+        const scale = size / DEFAULT_SIZE;
+
         const cat = document.createElement("div");
         cat.id = "oneko";
         cat.setAttribute("aria-hidden", "true");
         cat.style.cssText = [
             "position:fixed",
-            "width:32px",
-            "height:32px",
+            "width:" + size + "px",
+            "height:" + size + "px",
             "pointer-events:none",
             "image-rendering:pixelated",
             "background-image:url(" + GIF + ")",
+            "background-size:" + 256 * scale + "px " + 128 * scale + "px",
             "background-repeat:no-repeat",
             "z-index:2147483647",
             "left:16px",
@@ -70,12 +91,18 @@ module.exports = {
         let idleAnimation = null;
         let idleFrame = 0;
         let lastFrame = 0;
+        let rafId = null;
+
+        const place = () => {
+            cat.style.left = posX - size / 2 + "px";
+            cat.style.top = posY - size / 2 + "px";
+        };
 
         const setSprite = (name, frame) => {
             const set = SPRITES[name];
             if (!set) return;
             const sprite = set[frame % set.length];
-            cat.style.backgroundPosition = sprite[0] * 32 + "px " + sprite[1] * 32 + "px";
+            cat.style.backgroundPosition = sprite[0] * size + "px " + sprite[1] * size + "px";
         };
 
         const resetIdle = () => {
@@ -91,8 +118,8 @@ module.exports = {
                 const choices = ["sleeping", "scratchSelf"];
                 if (posX < 32) choices.push("scratchWallW");
                 if (posY < 32) choices.push("scratchWallN");
-                if (posX > window.innerWidth - 32) choices.push("scratchWallE");
-                if (posY > window.innerHeight - 32) choices.push("scratchWallS");
+                if (posX > window.innerWidth - size) choices.push("scratchWallE");
+                if (posY > window.innerHeight - size) choices.push("scratchWallS");
                 idleAnimation = choices[Math.floor(Math.random() * choices.length)];
             }
 
@@ -127,7 +154,7 @@ module.exports = {
             const diffY = posY - mouseY;
             const distance = Math.sqrt(diffX * diffX + diffY * diffY);
 
-            if (distance < SPEED || distance < 48) {
+            if (distance < speed || distance < 48) {
                 idle();
                 return;
             }
@@ -147,19 +174,18 @@ module.exports = {
             direction += diffX / distance < -0.5 ? "E" : "";
             setSprite(direction, frameCount);
 
-            posX -= (diffX / distance) * SPEED;
-            posY -= (diffY / distance) * SPEED;
+            posX -= (diffX / distance) * speed;
+            posY -= (diffY / distance) * speed;
             posX = Math.min(Math.max(16, posX), window.innerWidth - 16);
             posY = Math.min(Math.max(16, posY), window.innerHeight - 16);
 
-            cat.style.left = posX - 16 + "px";
-            cat.style.top = posY - 16 + "px";
+            place();
         };
 
-        let rafId = null;
-
         const onFrame = timestamp => {
+            rafId = null;
             if (!cat.isConnected) return;
+            if (pauseWhenHidden && document.hidden) return;
             if (!lastFrame) lastFrame = timestamp;
             if (timestamp - lastFrame > 100) {
                 lastFrame = timestamp;
@@ -168,9 +194,38 @@ module.exports = {
             rafId = window.requestAnimationFrame(onFrame);
         };
 
+        const startLoop = () => {
+            if (rafId !== null) return;
+            lastFrame = 0;
+            rafId = window.requestAnimationFrame(onFrame);
+        };
+
+        const stopLoop = () => {
+            if (rafId !== null) window.cancelAnimationFrame(rafId);
+            rafId = null;
+        };
+
+        const onVisibility = () => {
+            if (!pauseWhenHidden) return;
+            if (document.hidden) stopLoop();
+            else startLoop();
+        };
+
         const onMouse = event => {
             mouseX = event.clientX;
             mouseY = event.clientY;
+        };
+
+        const onSummon = event => {
+            if (!summonShortcut) return;
+            if (!event.ctrlKey || !event.shiftKey) return;
+            posX = Math.min(Math.max(16, event.clientX), window.innerWidth - 16);
+            posY = Math.min(Math.max(16, event.clientY), window.innerHeight - 16);
+            mouseX = posX;
+            mouseY = posY;
+            place();
+            setSprite("alert", 0);
+            event.preventDefault();
         };
 
         // A missing picture must not leave an invisible box behind.
@@ -180,14 +235,19 @@ module.exports = {
         });
 
         document.body.appendChild(cat);
+        place();
         document.addEventListener("mousemove", onMouse);
-        rafId = window.requestAnimationFrame(onFrame);
+        document.addEventListener("click", onSummon, true);
+        document.addEventListener("visibilitychange", onVisibility);
+        startLoop();
 
-        ctx.log("oneko: cat is on the screen");
+        ctx.log("oneko: cat is on the screen at " + size + "px");
 
         return () => {
-            if (rafId !== null) window.cancelAnimationFrame(rafId);
+            stopLoop();
             document.removeEventListener("mousemove", onMouse);
+            document.removeEventListener("click", onSummon, true);
+            document.removeEventListener("visibilitychange", onVisibility);
             cat.remove();
         };
     }

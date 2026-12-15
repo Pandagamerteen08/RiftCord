@@ -10,11 +10,14 @@
  * Only the public read endpoint is used: it answers "which decoration has this
  * user id". Setting your own decoration needs a Decor account token and the
  * Decor profile page, so that part is not in this port.
+ *
+ * RiftCord extras: options cacheHours, overlaySize, requestDelayMs and
+ * showCredit, a credit tooltip on the drawn decoration, and
+ * RiftCord.decor.refresh() in the DevTools console.
  */
 
 const API = "https://decor.fieryflames.dev/api/users";
 const CDN = "https://ugc.decor.fieryflames.dev";
-const COOLDOWN = 4 * 60 * 60 * 1000;
 
 // Avatar URLs carry the user id: /avatars/<id>/<hash>.png, /users/<id>/..., etc.
 const ID_PATTERNS = [
@@ -48,6 +51,13 @@ module.exports = {
     authors: ["FieryFlames"],
 
     start(ctx) {
+        const cacheHours = Math.max(0.25, Number(ctx.option("cacheHours", 4)) || 4);
+        const COOLDOWN = cacheHours * 60 * 60 * 1000;
+        const overlaySize = Math.max(100, Math.min(220, Number(ctx.option("overlaySize", 128)) || 128));
+        const requestDelayMs = Math.max(100, Math.min(10_000, Number(ctx.option("requestDelayMs", 500)) || 500));
+        const showCredit = ctx.option("showCredit", true) !== false;
+        const spread = (overlaySize - 100) / 2;
+
         // userId -> { asset, at }
         const cache = new Map();
         // userIds waiting for one request
@@ -60,8 +70,9 @@ module.exports = {
         ctx.css(
             "decor",
             [
-                ".riftcord-decor{position:absolute;left:-14%;top:-14%;width:128%;",
-                "height:128%;pointer-events:none;z-index:1;object-fit:contain}"
+                ".riftcord-decor{position:absolute;left:-" + spread + "%;top:-" + spread + "%;",
+                "width:" + overlaySize + "%;height:" + overlaySize + "%;",
+                "pointer-events:none;z-index:1;object-fit:contain}"
             ].join("")
         );
 
@@ -97,7 +108,7 @@ module.exports = {
             if (cache.has(userId) && Date.now() - cache.get(userId).at <= COOLDOWN) return;
             if (queue.has(userId)) return;
             queue.add(userId);
-            if (!requestTimer) requestTimer = setTimeout(flush, 500);
+            if (!requestTimer) requestTimer = setTimeout(flush, requestDelayMs);
         }
 
         function avatarImage(node) {
@@ -123,6 +134,7 @@ module.exports = {
             decoration.className = "riftcord-decor";
             decoration.src = url;
             decoration.alt = "";
+            if (showCredit) decoration.title = "Avatar decoration from Decor";
             parent.appendChild(decoration);
             drawn.add(image);
             image.dataset.riftcordDecor = asset;
@@ -166,10 +178,7 @@ module.exports = {
         observer.observe(document.documentElement, { childList: true, subtree: true });
         scheduleScan();
 
-        return () => {
-            observer.disconnect();
-            if (scanTimer) clearTimeout(scanTimer);
-            if (requestTimer) clearTimeout(requestTimer);
+        function clearDrawn() {
             for (const node of document.querySelectorAll(".riftcord-decor")) node.remove();
             for (const parent of touched) {
                 parent.style.position = parent.dataset.riftcordDecorPosition || "";
@@ -178,7 +187,31 @@ module.exports = {
             for (const image of drawn) delete image.dataset.riftcordDecor;
             touched.clear();
             drawn.clear();
+        }
+
+        // RiftCord extra: RiftCord.decor.refresh() forgets what it knows and
+        // draws the decorations again. Removed again when the plugin stops.
+        const api = {
+            refresh() {
+                clearDrawn();
+                cache.clear();
+                scan(document.documentElement);
+            }
+        };
+        const host = typeof globalThis !== "undefined" ? globalThis : window;
+        const holder = host.RiftCord && typeof host.RiftCord === "object" ? host.RiftCord : (host.RiftCord = {});
+        const hadApi = Object.prototype.hasOwnProperty.call(holder, "decor");
+        const oldApi = holder.decor;
+        holder.decor = api;
+
+        return () => {
+            observer.disconnect();
+            if (scanTimer) clearTimeout(scanTimer);
+            if (requestTimer) clearTimeout(requestTimer);
+            clearDrawn();
             queue.clear();
+            if (hadApi) holder.decor = oldApi;
+            else delete holder.decor;
             ctx.removeCss("decor");
         };
     }

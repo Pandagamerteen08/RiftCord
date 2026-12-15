@@ -8,6 +8,12 @@
  *
  * Discord modules: GuildMemberCountStore, VoiceStateStore, PermissionStore,
  * SelectedGuildStore, SelectedChannelStore and the Flux dispatcher.
+ *
+ * RiftCord extras beyond Vencord:
+ *  - `hideWhenZero` (false): hide the row when Discord reports 0 members.
+ *  - `shortNumbers` (false): show 1234 as 1.2K.
+ *  - `refreshMs` (2000): how often the row is refreshed (500 to 30000).
+ *  - New behaviour: click the row to copy a one-line server summary.
  */
 
 const VIEW_CHANNEL = 1n << 10n;
@@ -28,6 +34,9 @@ module.exports = {
         const showInList = !!ctx.option("memberList", true);
         const showInTooltip = !!ctx.option("toolTip", true);
         const includeVoice = !!ctx.option("voiceActivity", true);
+        const hideWhenZero = !!ctx.option("hideWhenZero", false);
+        const shortNumbers = !!ctx.option("shortNumbers", false);
+        const refreshMs = Math.min(30000, Math.max(500, Number(ctx.option("refreshMs", 2000)) || 2000));
 
         if (!showInList) {
             // A server tooltip is drawn by Discord from its own component; there
@@ -42,6 +51,36 @@ module.exports = {
         let widget = null;
         let stopped = false;
         let stopWaiting = null;
+        let lastSummary = "";
+
+        function fmt(value) {
+            if (!shortNumbers) return NUMBER.format(value);
+            if (value >= 1e6) return (value / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
+            if (value >= 1e3) return (value / 1e3).toFixed(1).replace(/\.0$/, "") + "K";
+            return String(value);
+        }
+
+        function copyText(text) {
+            try {
+                if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                    const result = navigator.clipboard.writeText(text);
+                    if (result && typeof result.then === "function") {
+                        result.then(
+                            () => ctx.log("memberCount: copied the summary"),
+                            () => ctx.log("memberCount: copy failed")
+                        );
+                    }
+                    return;
+                }
+            } catch {
+                // Fall through to the log line.
+            }
+            ctx.log("memberCount: clipboard not available; summary:", text);
+        }
+
+        function onWidgetClick() {
+            if (lastSummary) copyText(lastSummary);
+        }
 
         function find() {
             modules.guildCount = modules.guildCount || ctx.webpack.findByProps("getMemberCount");
@@ -81,6 +120,7 @@ module.exports = {
                 '<span class="mc-pair mc-voice" title="members in voice">' +
                 MIC +
                 '<span class="mc-voice-count">0</span></span>';
+            row.addEventListener("click", onWidgetClick);
             return row;
         }
 
@@ -153,7 +193,7 @@ module.exports = {
             } catch {
                 total = null;
             }
-            if (total == null) {
+            if (total == null || (hideWhenZero && total === 0)) {
                 widget.style.display = "none";
                 return;
             }
@@ -163,16 +203,22 @@ module.exports = {
             const online = onlineCounts.has(guildId) ? onlineCounts.get(guildId) : null;
 
             const inVoice = voiceCount(guildId);
-            widget.querySelector(".mc-online").textContent =
-                online == null ? "?" : NUMBER.format(online);
-            widget.querySelector(".mc-total").textContent = NUMBER.format(total);
-            widget.querySelector(".mc-voice-count").textContent = NUMBER.format(inVoice);
+            widget.querySelector(".mc-online").textContent = online == null ? "?" : fmt(online);
+            widget.querySelector(".mc-total").textContent = fmt(total);
+            widget.querySelector(".mc-voice-count").textContent = fmt(inVoice);
             widget.querySelector(".mc-voice").style.display = inVoice > 0 ? "" : "none";
             widget.title =
                 (online == null ? "online unknown" : NUMBER.format(online) + " online") +
                 ", " +
                 NUMBER.format(total) +
                 " total, " +
+                NUMBER.format(inVoice) +
+                " in voice - click to copy";
+            lastSummary =
+                NUMBER.format(total) +
+                " members, " +
+                (online == null ? "unknown online" : NUMBER.format(online) + " online") +
+                ", " +
                 NUMBER.format(inVoice) +
                 " in voice";
         }
@@ -182,7 +228,7 @@ module.exports = {
             [
                 ".riftcord-mc{display:flex;align-items:center;justify-content:center;gap:.85em;",
                 "padding:8px 8px 0;font-size:12px;line-height:16px;color:var(--header-secondary);",
-                "border-bottom:1px solid var(--background-modifier-accent);margin-bottom:4px}",
+                "border-bottom:1px solid var(--background-modifier-accent);margin-bottom:4px;cursor:pointer}",
                 ".riftcord-mc .mc-pair{display:flex;align-items:center;gap:.35em}",
                 ".riftcord-mc .mc-online{color:var(--status-online)}",
                 ".riftcord-mc .mc-total{color:var(--text-normal)}",
@@ -226,7 +272,7 @@ module.exports = {
 
         // The member list is redrawn often and lives in the page, so a light
         // poll keeps the row in place. It stops with the plugin.
-        const timer = setInterval(update, 2000);
+        const timer = setInterval(update, refreshMs);
         if (document.body) update();
 
         ctx.log("memberCount ready; tooltip line", showInTooltip ? "not available from a plugin" : "off");
@@ -238,6 +284,7 @@ module.exports = {
             if (widget) widget.remove();
             widget = null;
             host = null;
+            lastSummary = "";
             ctx.removeCss("memberCount");
         };
     }

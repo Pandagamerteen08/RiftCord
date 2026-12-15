@@ -4,6 +4,10 @@
 // Vencord replaces the name element of Discord's message header with its own
 // React node. RiftCord reads the same message and the same stores, then edits
 // the drawn name: the name text and one muted part in brackets.
+//
+// RiftCord extras: `maxLength` cuts long names, `lowercaseNames` lowercases
+// them, `suffixBrackets` turns the brackets on or off, and the new behaviour is
+// `copySuffixOnRightClick`: right-click the bracketed name to copy it.
 
 const STYLE_ID = "showMeYourName";
 const ROW = 'li[id^="chat-messages-"]';
@@ -18,6 +22,18 @@ module.exports = {
         const mode = String(ctx.option("mode", "user-nick"));
         const friendNicknames = String(ctx.option("friendNicknames", "dms"));
         const displayNames = !!ctx.option("displayNames", false);
+        const maxLength = Math.min(64, Math.max(0, Number(ctx.option("maxLength", 0)) || 0));
+        const lowercaseNames = !!ctx.option("lowercaseNames", false);
+        const suffixBrackets = ctx.option("suffixBrackets", true) !== false;
+        const copySuffixOnRightClick = ctx.option("copySuffixOnRightClick", true) !== false;
+
+        function tidy(text) {
+            let out = lowercaseNames ? text.toLowerCase() : text;
+            if (maxLength > 0 && out.length > maxLength) {
+                out = out.slice(0, Math.max(0, maxLength - 1)) + "…";
+            }
+            return out;
+        }
 
         ctx.css(
             STYLE_ID,
@@ -131,6 +147,8 @@ module.exports = {
             }
 
             if (!head) return;
+            head = tidy(head);
+            if (tail) tail = tidy(tail);
 
             // Remember the original text once, so a stop puts it back.
             if (!changed.has(row)) changed.set(row, [nameEl, nameEl.textContent]);
@@ -145,9 +163,23 @@ module.exports = {
             if (!suffix) {
                 suffix = document.createElement("span");
                 suffix.className = "riftcord-smyn-suffix";
-                suffix.dataset.brackets = "1";
+                suffix.dataset.brackets = suffixBrackets ? "1" : "0";
                 if (nameEl.nextSibling) header.insertBefore(suffix, nameEl.nextSibling);
                 else header.appendChild(suffix);
+            }
+            // New behaviour: right-click the bracketed name to copy it.
+            if (copySuffixOnRightClick && !suffix.dataset.copyBound) {
+                suffix.dataset.copyBound = "1";
+                suffix.addEventListener("contextmenu", event => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    try {
+                        navigator.clipboard.writeText(suffix.textContent || "");
+                        ctx.log("showMeYourName: copied", suffix.textContent || "");
+                    } catch {
+                        ctx.log("showMeYourName: cannot copy the name");
+                    }
+                });
             }
             if (suffix.textContent !== tail) suffix.textContent = tail;
         }

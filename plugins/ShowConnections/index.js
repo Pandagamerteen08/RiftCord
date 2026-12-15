@@ -5,6 +5,11 @@
 // data from Discord's profile store and adds a small row of platform icons to
 // the open popout from the DOM. The icons are Discord's own, taken from the
 // platform module Vencord uses.
+//
+// RiftCord extras: `showLabels` shows each account name beside its icon,
+// `maxIcons` caps how many show, and the new behaviour is `copyAllModifier`
+// (default Shift): click an icon while holding it to copy every connection
+// name and link as a plain text list.
 
 const STYLE_ID = "showConnections";
 const INJECTED = "riftcord-sc-connections";
@@ -20,16 +25,28 @@ module.exports = {
         const iconSize = Math.max(1, Number(ctx.option("iconSize", 32)) || 32);
         const spacing = Number(ctx.option("iconSpacing", 1));
         const gap = (Number.isFinite(spacing) ? spacing : 1) * 2 + 4;
+        const showLabels = !!ctx.option("showLabels", false);
+        const maxIcons = Math.max(0, Number(ctx.option("maxIcons", 0)) || 0);
+        const copyAllModifier = String(ctx.option("copyAllModifier", "shift") || "shift").toLowerCase();
+
+        function copyModifierHeld(event) {
+            if (copyAllModifier === "ctrl") return !!event.ctrlKey;
+            if (copyAllModifier === "alt") return !!event.altKey;
+            if (copyAllModifier === "meta") return !!event.metaKey;
+            return !!event.shiftKey;
+        }
 
         ctx.css(
             STYLE_ID,
             [
                 `.${INJECTED}{display:flex;flex-wrap:wrap;align-items:center;`,
                 `gap:${gap}px;margin:8px 0 2px 0}`,
-                `.${INJECTED} a,.${INJECTED} button{all:unset;display:inline-block;`,
+                `.${INJECTED} a,.${INJECTED} button{all:unset;display:inline-flex;align-items:center;`,
                 "cursor:pointer;border-radius:4px}",
                 `.${INJECTED} a:hover,.${INJECTED} button:hover{outline:2px solid rgba(255,255,255,.25)}`,
-                `.${INJECTED} img{display:block;width:${iconSize}px;height:${iconSize}px}`
+                `.${INJECTED} img{display:block;width:${iconSize}px;height:${iconSize}px}`,
+                `.${INJECTED} .riftcord-sc-label{font-size:11px;line-height:14px;color:var(--text-muted);`,
+                "margin-left:4px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
             ].join("")
         );
 
@@ -102,8 +119,11 @@ module.exports = {
 
             const row = document.createElement("div");
             row.className = INJECTED;
+            const listed = [];
+            let drawn = 0;
 
             for (const connection of connections) {
+                if (maxIcons > 0 && drawn >= maxIcons) break;
                 const platform = platformFor(connection);
                 if (!platform || !platform.icon) continue;
 
@@ -144,11 +164,44 @@ module.exports = {
                         }
                     });
                 }
+                if (connection.name || connection.type) {
+                    listed.push(
+                        (connection.name || connection.type) + (url ? " — " + url : "")
+                    );
+                }
+
                 holder.appendChild(image);
+                if (showLabels) {
+                    const label = document.createElement("span");
+                    label.className = "riftcord-sc-label";
+                    label.textContent = connection.name || connection.type || "";
+                    holder.appendChild(label);
+                }
                 row.appendChild(holder);
+                drawn++;
             }
 
             if (!row.childElementCount) return;
+
+            // New behaviour: hold the modifier and click an icon to copy the
+            // whole list of connections as plain text.
+            if (listed.length > 0) {
+                row.addEventListener(
+                    "click",
+                    event => {
+                        if (!copyModifierHeld(event)) return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                        try {
+                            navigator.clipboard.writeText(listed.join("\n"));
+                            ctx.log("showConnections: copied", listed.length, "connections");
+                        } catch {
+                            ctx.log("showConnections: cannot copy the list");
+                        }
+                    },
+                    true
+                );
+            }
 
             const body = bodyOf(dialog);
             // Keep the row above the note field if there is one.

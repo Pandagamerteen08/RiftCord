@@ -10,6 +10,10 @@
  * the reply block, reads the ids from the reply link, fetches the same message
  * with Discord's own REST module, and fills the reply store. A message that is
  * really gone is marked as deleted, so Discord stops asking for it.
+ *
+ * Extra options and behaviour (not in Vencord): hoverDelayMs, logFetches,
+ * copyLinkOnRightClick. A right-click on a reply copies the replied message's
+ * link to the clipboard when copyLinkOnRightClick is on.
  */
 
 const LOADED = 0;
@@ -24,10 +28,15 @@ module.exports = {
     authors: ["newwares", "RiftCord"],
 
     start(ctx) {
+        const hoverDelayMs = Math.max(0, Math.min(5000, Number(ctx.option("hoverDelayMs", 0)) || 0));
+        const logFetches = !!ctx.option("logFetches", true);
+        const copyLinkOnRightClick = !!ctx.option("copyLinkOnRightClick", false);
+
         // message id -> true. One request per reply, ever.
         const asked = new Set();
         // message id -> true while a request is in flight.
         const fetching = new Set();
+        let hoverTimer = null;
 
         let rest = null;
         let dispatcher = null;
@@ -120,10 +129,10 @@ module.exports = {
 
                 if (message && message.id === messageId) {
                     mark(message.channel_id || channelId, messageId, LOADED, message);
-                    ctx.log("validReply: loaded reply", messageId);
+                    if (logFetches) ctx.log("validReply: loaded reply", messageId);
                 } else {
                     mark(channelId, messageId, DELETED, null);
-                    ctx.log("validReply: reply is gone", messageId);
+                    if (logFetches) ctx.log("validReply: reply is gone", messageId);
                 }
 
                 asked.add(messageId);
@@ -146,17 +155,62 @@ module.exports = {
             if (!ids) return;
             if (asked.has(ids.messageId) || fetching.has(ids.messageId)) return;
 
+            if (hoverDelayMs > 0) {
+                if (hoverTimer) clearTimeout(hoverTimer);
+                hoverTimer = setTimeout(() => {
+                    hoverTimer = null;
+                    fetchReply(ids.channelId, ids.messageId);
+                }, hoverDelayMs);
+                return;
+            }
             fetchReply(ids.channelId, ids.messageId);
         };
 
+        const onContext = event => {
+            if (!copyLinkOnRightClick) return;
+            const target = event.target;
+            if (!target || typeof target.closest !== "function") return;
+
+            const block = target.closest(REPLY_BLOCK);
+            if (!block) return;
+            const ids = replyIds(block);
+            if (!ids) return;
+
+            const channels = ctx.webpack.findByProps("getChannel", "getChannels");
+            let guildId = "@me";
+            try {
+                const channel = channels && channels.getChannel(ids.channelId);
+                if (channel && channel.guild_id) guildId = channel.guild_id;
+            } catch {
+                // Keep @me.
+            }
+
+            const link = "https://discord.com/channels/" + guildId + "/" +
+                ids.channelId + "/" + ids.messageId;
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(link).catch(() => {
+                        ctx.log("validReply: copied link is", link);
+                    });
+                    return;
+                }
+            } catch {
+                // Fall through to the log line.
+            }
+            ctx.log("validReply: copy failed, link is", link);
+        };
+
         document.addEventListener("mouseover", onOver, true);
+        document.addEventListener("contextmenu", onContext, true);
         if (!rest) {
             ctx.log("validReply: waiting for Discord's REST module");
         }
 
         return () => {
             stopWait();
+            if (hoverTimer) clearTimeout(hoverTimer);
             document.removeEventListener("mouseover", onOver, true);
+            document.removeEventListener("contextmenu", onContext, true);
         };
     }
 };

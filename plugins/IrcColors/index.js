@@ -8,6 +8,10 @@
  *
  * Vencord uses xxhash64. This port uses FNV-1a (64 bit), so the exact colours
  * differ from Vencord while the behaviour is the same.
+ *
+ * RiftCord extras: `excludeUsers` leaves chosen users unpainted, `bold` makes
+ * the colour bolder, `scanDelayMs` sets the rescan delay, and a right click on
+ * a coloured name copies its colour to the clipboard.
  */
 
 const MARK = "riftcord-irc";
@@ -78,13 +82,19 @@ module.exports = {
         const memberListColors = !!ctx.option("memberListColors", true);
         const onlyWithoutColor = !!ctx.option("applyColorOnlyToUsersWithoutColor", false);
         const onlyInDms = !!ctx.option("applyColorOnlyInDms", false);
+        const excludeUsers = String(ctx.option("excludeUsers", "") || "")
+            .split(/[\s,]+/)
+            .filter(Boolean);
+        const bold = !!ctx.option("bold", false);
+        const scanDelayMs = Math.max(30, Number(ctx.option("scanDelayMs", 150)) || 150);
 
         ctx.css(
             "ircColors",
             [
                 "." + MARK + "{color:var(--riftcord-irc-color)!important;",
                 "-webkit-text-fill-color:var(--riftcord-irc-color)!important;",
-                "background-image:none!important;-webkit-background-clip:border-box!important}"
+                "background-image:none!important;-webkit-background-clip:border-box!important}",
+                bold ? "." + MARK + "{font-weight:700!important}" : ""
             ].join("")
         );
 
@@ -96,6 +106,7 @@ module.exports = {
             if (!element || element.classList.contains(MARK)) return;
             const userId = userIdOf(element);
             if (!userId) return;
+            if (excludeUsers.includes(userId)) return;
 
             if (onlyInDms && !isDirectMessage()) return;
 
@@ -134,8 +145,29 @@ module.exports = {
         function schedule(node) {
             pending.add(node);
             if (timer) return;
-            timer = setTimeout(flush, 150);
+            timer = setTimeout(flush, scanDelayMs);
         }
+
+        const onContextMenu = event => {
+            const target = event.target && event.target.closest ? event.target.closest("." + MARK) : null;
+            if (!target) return;
+            const value = target.style.getPropertyValue("--riftcord-irc-color");
+            if (!value) return;
+            event.preventDefault();
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    Promise.resolve(navigator.clipboard.writeText(value)).then(
+                        () => ctx.log("ircColors: copied", value),
+                        () => ctx.log("ircColors: copy failed, colour is", value)
+                    );
+                    return;
+                }
+            } catch {
+                // Fall through to the log line.
+            }
+            ctx.log("ircColors: colour is", value);
+        };
+        document.addEventListener("contextmenu", onContextMenu, true);
 
         const observer = new MutationObserver(records => {
             for (const record of records) {
@@ -153,6 +185,7 @@ module.exports = {
 
         return () => {
             observer.disconnect();
+            document.removeEventListener("contextmenu", onContextMenu, true);
             if (timer) clearTimeout(timer);
             for (const element of document.querySelectorAll("." + MARK)) {
                 element.style.removeProperty("--riftcord-irc-color");

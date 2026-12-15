@@ -15,6 +15,11 @@
  *
  * Part 2 only works when the function is reachable on a module. Discord may
  * keep it private, and then only the banner goes away.
+ *
+ * RiftCord extras: `levels` picks which console levels are filtered (default
+ * "log,info,warn"), and `showStatusHelper` adds
+ * `RiftCord.noDevtoolsWarning.status()` with the active levels, the number of
+ * banner lines dropped and whether the callback patch landed.
  */
 
 const BANNER = /hold\s*up/i;
@@ -51,12 +56,24 @@ module.exports = {
     authors: ["Vendicated", "RiftCord"],
 
     start(ctx) {
+        const asked = String(ctx.option("levels", "log,info,warn") || "")
+            .split(",")
+            .map(level => level.trim().toLowerCase())
+            .filter(level => LEVELS.includes(level));
+        const active = asked.length > 0 ? asked : LEVELS.slice();
+
+        let suppressed = 0;
+        let callbackPatched = false;
+
         // 1. The banner itself.
-        for (const level of LEVELS) {
+        for (const level of active) {
             try {
                 ctx.patch(console, level, {
                     before(args) {
-                        if (typeof args[0] === "string" && BANNER.test(args[0])) return true;
+                        if (typeof args[0] === "string" && BANNER.test(args[0])) {
+                            suppressed++;
+                            return true;
+                        }
                         return undefined;
                     }
                 });
@@ -72,6 +89,7 @@ module.exports = {
             target => {
                 try {
                     ctx.patch(target.owner, target.key, { instead: () => {} });
+                    callbackPatched = true;
                     ctx.log("noDevtoolsWarning: setDevtoolsCallbacks disabled");
                 } catch (error) {
                     ctx.log("noDevtoolsWarning: cannot disable setDevtoolsCallbacks:", String(error));
@@ -87,6 +105,17 @@ module.exports = {
             }
         );
 
+        const bridge = (window.RiftCord = window.RiftCord || {});
+        if (ctx.option("showStatusHelper", true)) {
+            bridge.noDevtoolsWarning = {
+                status: () => ({ levels: active.slice(), suppressed, callbackPatched })
+            };
+        }
+
         ctx.log("noDevtoolsWarning ready");
+
+        return () => {
+            if (bridge.noDevtoolsWarning) delete bridge.noDevtoolsWarning;
+        };
     }
 };

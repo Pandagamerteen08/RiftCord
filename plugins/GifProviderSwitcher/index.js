@@ -10,12 +10,22 @@
  *
  * The API keys are the ones Vencord uses: Tenor's comes from the GBoard app,
  * Giphy's from the giphy.com website. They are public client keys, not yours.
+ *
+ * RiftCord extras (not in Vencord): answers are cached for cacheSeconds, the
+ * list size is pageLimit, and if one provider fails and fallbackOnError is on,
+ * the other provider is asked before the request is given up.
  */
 
 const TENOR_KEY = "3Z0688EVWYKH";
 const GIPHY_KEY = "Gc7131jiJuvI7IdN0HZ1D7nh0ow5BU6g";
 
 const GIF_URL = /\/gifs\/(search|suggest|trending|trending-gifs)/;
+
+function clampLimit(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return 50;
+    return Math.min(50, Math.max(1, Math.round(number)));
+}
 
 function locale() {
     try {
@@ -128,6 +138,39 @@ module.exports = {
             return;
         }
 
+        const limit = clampLimit(ctx.option("pageLimit", 50));
+        const cacheSeconds = Math.min(3600, Math.max(0, Number(ctx.option("cacheSeconds", 60)) || 0));
+        const fallbackOnError = !!ctx.option("fallbackOnError", true);
+        const cache = new Map();
+
+        const other = name => (name === "giphy" ? "tenor" : "giphy");
+
+        function fetchFrom(name, text, isTrending) {
+            if (name === "giphy") return isTrending ? giphyTrending(limit) : giphySearch(text, limit);
+            return isTrending ? tenorTrending(limit) : tenorSearch(text, limit);
+        }
+
+        function query(name, text, isTrending) {
+            const key = name + "|" + (isTrending ? "#trending" : text);
+            const hit = cache.get(key);
+            if (hit && hit.expires > Date.now()) return Promise.resolve(hit.items);
+
+            return fetchFrom(name, text, isTrending).then(
+                items => {
+                    if (cacheSeconds > 0) {
+                        cache.set(key, { items, expires: Date.now() + cacheSeconds * 1000 });
+                    }
+                    return items;
+                },
+                error => {
+                    if (!fallbackOnError) throw error;
+                    const second = other(name);
+                    ctx.log("gifProviderSwitcher:", name, "failed, trying", second);
+                    return fetchFrom(second, text, isTrending);
+                }
+            );
+        }
+
         ctx.waitFor(
             () => ctx.webpack.findByProps("get", "post", "put"),
             rest => {
@@ -144,16 +187,11 @@ module.exports = {
                             if (wantsSuggest && !text) return;
 
                             const isTrending = /trending/.test(options.url);
+                            const name = provider();
 
                             const work = wantsSuggest
                                 ? Promise.resolve({ suggestions: [] })
-                                : isTrending
-                                ? provider() === "giphy"
-                                    ? giphyTrending()
-                                    : tenorTrending(50)
-                                : provider() === "giphy"
-                                ? giphySearch(text, 50)
-                                : tenorSearch(text, 50);
+                                : query(name, text, isTrending);
 
                             return work
                                 .then(items => {
@@ -162,7 +200,7 @@ module.exports = {
                                         "gifProviderSwitcher:",
                                         items.length,
                                         "GIF(s) from",
-                                        provider(),
+                                        name,
                                         isTrending ? "trending" : "search"
                                     );
                                     return { ok: true, status: 200, body: { gifs: items } };
@@ -182,11 +220,11 @@ module.exports = {
         );
 
         // Trending lists use the same helper with no search text.
-        async function giphyTrending() {
+        async function giphyTrending(max) {
             const params = new URLSearchParams({
                 api_key: GIPHY_KEY,
                 lang: locale().split("-")[0],
-                limit: "50"
+                limit: String(clampLimit(max))
             });
             const response = await fetch("https://api.giphy.com/v1/gifs/trending?" + params);
             if (!response.ok) throw new Error("Giphy answered " + response.status);
@@ -211,5 +249,9 @@ module.exports = {
                 })
                 .filter(Boolean);
         }
+
+        return () => {
+            cache.clear();
+        };
     }
 };

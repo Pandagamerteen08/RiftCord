@@ -9,6 +9,10 @@
  *
  * Vencord patches the store source. RiftCord filters on the Flux dispatcher,
  * one step earlier, and hides the collapsed row with CSS.
+ *
+ * RiftCord extras: `hideCountRow` (off leaves the "N blocked messages" row
+ * alone), `logDropped` names each dropped author in the log, and
+ * `RiftCord.noBlockedMessages.stats()` reports dropped and hidden rows.
  */
 
 const HIDE_CLASS = "riftcord-nbm-hide";
@@ -22,6 +26,10 @@ module.exports = {
     start(ctx) {
         const ignoreMessages = () => !!ctx.option("ignoreMessages", false);
         const applyToIgnored = () => !!ctx.option("applyToIgnoredUsers", true);
+        const hideCountRow = () => !!ctx.option("hideCountRow", true);
+        const logDropped = () => !!ctx.option("logDropped", false);
+        let dropped = 0;
+        let hiddenRows = 0;
 
         const relationships = () =>
             ctx.webpack.findByProps("isBlocked", "isIgnored") ||
@@ -62,7 +70,15 @@ module.exports = {
                             const message = event.message;
                             if (!message || !message.author) return;
                             if (!isHiddenUser(message.author.id)) return;
-                            ctx.log("noBlockedMessages: dropped one message");
+                            dropped++;
+                            if (logDropped()) {
+                                ctx.log(
+                                    "noBlockedMessages: dropped a message from",
+                                    message.author.id,
+                                    "in",
+                                    message.channel_id || "?"
+                                );
+                            }
                             // A defined return value stops the original call.
                             return true;
                         }
@@ -77,6 +93,7 @@ module.exports = {
 
         // --- 2. Hide the "N blocked messages" collapsed row ------------------
         const isCountRow = row => {
+            if (!hideCountRow()) return false;
             const text = (row.textContent || "").toLowerCase();
             if (text.length > 200) return false;
             if (text.includes("blocked message")) return true;
@@ -91,7 +108,10 @@ module.exports = {
 
             for (const row of rows) {
                 if (row.classList.contains(HIDE_CLASS)) continue;
-                if (isCountRow(row)) row.classList.add(HIDE_CLASS);
+                if (isCountRow(row)) {
+                    row.classList.add(HIDE_CLASS);
+                    hiddenRows++;
+                }
             }
         };
 
@@ -112,6 +132,17 @@ module.exports = {
             { interval: 200, timeout: 30_000 }
         );
 
+        const bridge = (window.RiftCord = window.RiftCord || {});
+        if (ctx.option("statsHelper", true)) {
+            bridge.noBlockedMessages = {
+                stats: () => ({ dropped, hiddenRows }),
+                reset: () => {
+                    dropped = 0;
+                    hiddenRows = 0;
+                }
+            };
+        }
+
         return () => {
             stopDispatcher();
             observer.disconnect();
@@ -119,6 +150,7 @@ module.exports = {
                 row.classList.remove(HIDE_CLASS);
             }
             ctx.removeCss("noBlockedMessages");
+            if (bridge.noBlockedMessages) delete bridge.noBlockedMessages;
         };
     }
 };

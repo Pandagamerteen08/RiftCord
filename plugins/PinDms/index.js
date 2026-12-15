@@ -17,6 +17,10 @@
  *
  * What it does not do: it does not change Discord's own list order permanently
  * and it does not add the category modal. Both need the component patch.
+ *
+ * RiftCord extras (not in Vencord): middle-click a DM row to pin or unpin it
+ * (`middleClickToggle`), a cap on the number of pins (`maxPins`), avatars that
+ * can be hidden (`showAvatars`) and a count in the heading (`showCount`).
  */
 
 const LAST_MESSAGE = 0;
@@ -51,6 +55,8 @@ module.exports = {
     authors: ["Vendicated", "Aria", "RiftCord"],
 
     start(ctx) {
+        // Declared before the waitFor callback below, which can run at once.
+        let timer = null;
         let userId = null;
         let categories = [];
         let channels = null;
@@ -59,6 +65,10 @@ module.exports = {
         let menu = null;
         let block = null;
         let collapsed = !!ctx.option("dmSectionCollapsed", false);
+        const middleClickToggle = !!ctx.option("middleClickToggle", true);
+        const maxPins = Math.max(0, Number(ctx.option("maxPins", 0)) || 0);
+        const showAvatars = !!ctx.option("showAvatars", true);
+        const showCount = !!ctx.option("showCount", true);
 
         const settingsFile = ctx.path.join(ctx.dataDir, "settings", "settings.json");
 
@@ -124,6 +134,10 @@ module.exports = {
 
         function pin(channelId) {
             if (isPinned(channelId)) return;
+            if (maxPins > 0 && pinnedIds().length >= maxPins) {
+                ctx.log("pinDms: the pinned list is full (" + maxPins + "), unpin one first");
+                return;
+            }
             categoryForPins().channels.push(channelId);
             savePins();
             render();
@@ -239,7 +253,7 @@ module.exports = {
             const head = document.createElement("div");
             head.className = "riftcord-pins-head";
             const title = document.createElement("span");
-            title.textContent = "Pinned";
+            title.textContent = showCount ? "Pinned (" + pinnedIds().length + ")" : "Pinned";
             head.appendChild(title);
             if (Boolean(ctx.option("canCollapseDmSection", false))) {
                 const caret = document.createElement("span");
@@ -265,7 +279,7 @@ module.exports = {
                     const row = document.createElement("div");
                     row.className = "riftcord-pin";
 
-                    const picture = avatarFor(channel);
+                    const picture = showAvatars ? avatarFor(channel) : null;
                     if (picture) {
                         const img = document.createElement("img");
                         img.src = picture;
@@ -279,6 +293,11 @@ module.exports = {
                     row.appendChild(label);
 
                     row.addEventListener("click", () => openChannel(id));
+                    row.addEventListener("auxclick", event => {
+                        if (!middleClickToggle || event.button !== 1) return;
+                        event.preventDefault();
+                        unpin(id);
+                    });
                     row.addEventListener("contextmenu", event => {
                         event.preventDefault();
                         showMenu(event.clientX, event.clientY, id);
@@ -338,6 +357,18 @@ module.exports = {
             if (menu && !menu.contains(event.target)) closeMenu();
         };
 
+        /** Middle-click a DM row in Discord's list to pin or unpin it. */
+        function onAuxClick(event) {
+            if (!middleClickToggle || event.button !== 1) return;
+            const row = event.target && event.target.closest ? event.target.closest(ROW) : null;
+            if (!row) return;
+            const id = (row.getAttribute("data-list-item-id") || "").split("___").pop();
+            if (!id) return;
+            event.preventDefault();
+            if (isPinned(id)) unpin(id);
+            else pin(id);
+        }
+
         // --- start -----------------------------------------------------------
 
         ctx.css("pinDms", CSS);
@@ -364,6 +395,7 @@ module.exports = {
 
                 document.addEventListener("contextmenu", onContextMenu, true);
                 document.addEventListener("click", onDocumentClick, true);
+                document.addEventListener("auxclick", onAuxClick, true);
 
                 render();
                 timer = setInterval(render, 1000);
@@ -372,13 +404,12 @@ module.exports = {
             { interval: 500, timeout: 60_000 }
         );
 
-        let timer = null;
-
         return () => {
             stopWaiting();
             if (timer) clearInterval(timer);
             document.removeEventListener("contextmenu", onContextMenu, true);
             document.removeEventListener("click", onDocumentClick, true);
+            document.removeEventListener("auxclick", onAuxClick, true);
             closeMenu();
             if (block) block.remove();
             for (const row of document.querySelectorAll(ROW)) {

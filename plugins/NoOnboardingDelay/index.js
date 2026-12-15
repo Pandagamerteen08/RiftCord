@@ -10,9 +10,16 @@
  * the onboarding cover is on screen, a 3000 ms timeout becomes 0 ms. Every
  * other timeout in Discord is left exactly as it is, and the original
  * setTimeout comes back when the plugin stops.
+ *
+ * Extra over Vencord:
+ *   - `targetDelayMs` (3000): the delay that gets cut, if a build uses another.
+ *   - `extraCoverSelectors` (empty): more CSS selectors that count as cover.
+ *   - `onlyFirst` (off): cut the delay only the first time the cover opens.
+ *   - While a delay is cut, <html> gets the class `riftcord-onboarding-fast`
+ *     so a theme can style the cover; the class is removed on stop.
  */
 
-const COVER_DELAY = 3000;
+const DEFAULT_DELAY = 3000;
 
 // The cover, the welcome card and the little countdown that Discord draws.
 const COVER_SELECTORS = [
@@ -22,14 +29,6 @@ const COVER_SELECTORS = [
     '[class*="onboardingCover"]'
 ];
 
-function coverIsOpen() {
-    try {
-        return COVER_SELECTORS.some(selector => document.querySelector(selector));
-    } catch {
-        return false;
-    }
-}
-
 module.exports = {
     name: "noOnboardingDelay",
     displayName: "NoOnboardingDelay",
@@ -38,16 +37,48 @@ module.exports = {
 
     start(ctx) {
         let said = false;
+        let cuts = 0;
+
+        const targetDelay = () => {
+            const number = Number(ctx.option("targetDelayMs", DEFAULT_DELAY));
+            return Number.isFinite(number) && number > 0 ? number : DEFAULT_DELAY;
+        };
+        const onlyFirst = () => !!ctx.option("onlyFirst", false);
+        const extraSelectors = () => {
+            const raw = String(ctx.option("extraCoverSelectors", "") || "");
+            return raw
+                .split(",")
+                .map(part => part.trim())
+                .filter(Boolean);
+        };
+
+        const coverIsOpen = () => {
+            try {
+                const selectors = COVER_SELECTORS.concat(extraSelectors());
+                return selectors.some(selector => document.querySelector(selector));
+            } catch {
+                return false;
+            }
+        };
 
         ctx.waitFor(
             () => typeof window.setTimeout === "function" && document.body,
             () => {
                 ctx.patch(window, "setTimeout", {
                     instead(args, callOriginal) {
-                        if (args.length >= 2 && Number(args[1]) === COVER_DELAY && coverIsOpen()) {
+                        if (
+                            args.length >= 2 &&
+                            Number(args[1]) === targetDelay() &&
+                            coverIsOpen() &&
+                            !(onlyFirst() && cuts > 0)
+                        ) {
+                            cuts++;
+                            if (document.documentElement) {
+                                document.documentElement.classList.add("riftcord-onboarding-fast");
+                            }
                             if (!said) {
                                 said = true;
-                                ctx.log("noOnboardingDelay: onboarding delay cut from 3000 ms to 0 ms");
+                                ctx.log("noOnboardingDelay: onboarding delay cut from", targetDelay(), "ms to 0 ms");
                             }
                             return callOriginal(args[0], 0, ...args.slice(2));
                         }
@@ -58,6 +89,10 @@ module.exports = {
             { interval: 200 }
         );
 
-        // Nothing to clean up by hand: the patch above is undone on stop.
+        return () => {
+            if (document.documentElement) {
+                document.documentElement.classList.remove("riftcord-onboarding-fast");
+            }
+        };
     }
 };

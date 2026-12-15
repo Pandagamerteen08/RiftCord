@@ -11,6 +11,63 @@ const safeMode = document.getElementById("safe-mode");
 
 let state = null;
 
+const CONTROL_TYPES = { switch: "checkbox", number: "number", text: "text" };
+
+function controlValue(control, type) {
+    if (type === "switch") return control.checked;
+    if (type === "number") {
+        const value = Number(control.value);
+        return Number.isFinite(value) ? value : 0;
+    }
+    return control.value;
+}
+
+/** One expandable block with a control for every option of a plugin. */
+function buildOptions(pluginName, defs, entry) {
+    const details = document.createElement("details");
+    details.className = "options";
+
+    const summary = document.createElement("summary");
+    summary.textContent = "Options (" + defs.length + ")";
+    details.appendChild(summary);
+
+    const body = document.createElement("div");
+    body.className = "options-body";
+
+    for (const def of defs) {
+        const type = CONTROL_TYPES[def.type] ? def.type : "text";
+        const row = document.createElement("label");
+        row.className = "option-row";
+
+        const title = document.createElement("span");
+        title.className = "option-label";
+        title.textContent = def.label || def.key;
+
+        const control = document.createElement("input");
+        control.type = CONTROL_TYPES[type];
+        control.dataset.option = def.key;
+
+        const current = entry && entry[def.key] !== undefined ? entry[def.key] : def.default;
+        if (type === "switch") control.checked = !!current;
+        else control.value = current === null || current === undefined ? "" : String(current);
+
+        control.addEventListener("change", async () => {
+            const value = controlValue(control, type);
+            if (state && state.store && state.store.plugins) {
+                state.store.plugins[pluginName] = state.store.plugins[pluginName] || {};
+                state.store.plugins[pluginName][def.key] = value;
+            }
+            await ipcRenderer.invoke("riftcord:set-option", pluginName, def.key, value);
+        });
+
+        row.append(title, control);
+        body.appendChild(row);
+    }
+
+    details.appendChild(body);
+    return details;
+}
+
 function render() {
     if (!state) return;
 
@@ -59,6 +116,12 @@ function render() {
         switchLabel.append(input, slider);
 
         item.append(label, switchLabel);
+
+        const options = state.options && state.options[plugin.name];
+        if (Array.isArray(options) && options.length > 0) {
+            item.appendChild(buildOptions(plugin.name, options, entry));
+        }
+
         list.appendChild(item);
     }
 }

@@ -7,6 +7,11 @@
  * Vencord rewrites Discord's link handler. RiftCord listens on the document
  * instead: a click on a link that one of the rules knows is turned into the
  * app's own address and opened with the operating system.
+ *
+ * RiftCord extras: `customRules` lets you add your own apps, one per line as
+ * `host=scheme://` (for example `figma.com=figma://`; the host is replaced by
+ * the scheme and the path is kept); `middleClickOpens` (off) also handles the
+ * middle mouse button; `logOpen` (on) keeps the one-line log when a link opens.
  */
 
 // The same rules Vencord uses. Each one has its own switch.
@@ -64,6 +69,40 @@ module.exports = {
 
     start(ctx) {
         const enabled = key => !!ctx.option(key, true);
+        const logOpen = () => !!ctx.option("logOpen", true);
+
+        /** Your own rules: lines of `host=scheme://`, comments with #. */
+        const customRules = () => {
+            const text = String(ctx.option("customRules", "") || "");
+            const rules = [];
+            for (const raw of text.split(/[\n;]+/)) {
+                const line = raw.trim();
+                if (!line || line.startsWith("#")) continue;
+                const at = line.indexOf("=");
+                if (at < 1) continue;
+                const host = line.slice(0, at).trim().toLowerCase().replace(/^https?:\/\//, "");
+                const scheme = line.slice(at + 1).trim();
+                if (!host || !scheme) continue;
+                rules.push({ host, scheme });
+            }
+            return rules;
+        };
+
+        /** The app address for a link by your own rules, or null. */
+        function customTarget(href) {
+            let url;
+            try {
+                url = new URL(href);
+            } catch {
+                return null;
+            }
+            const host = url.hostname.toLowerCase();
+            for (const rule of customRules()) {
+                if (host !== rule.host && !host.endsWith("." + rule.host)) continue;
+                return rule.scheme.replace(/\/*$/, "") + "/" + url.pathname.replace(/^\/+/, "") + url.search;
+            }
+            return null;
+        }
 
         /** Ask a short link where it goes. Many services refuse, then we stop. */
         async function resolveShortlink(url) {
@@ -90,6 +129,18 @@ module.exports = {
             if (!href || !href.startsWith("https://")) return;
 
             const act = async () => {
+                const own = customTarget(href);
+                if (own) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (openExternal(own)) {
+                        if (logOpen()) ctx.log("openInApp: opened", own);
+                    } else {
+                        ctx.log("openInApp: could not open", own);
+                    }
+                    return;
+                }
+
                 let url = href;
 
                 for (const [key, rule] of Object.entries(RULES)) {
@@ -106,7 +157,7 @@ module.exports = {
                     event.stopPropagation();
 
                     if (openExternal(appUrl)) {
-                        ctx.log("openInApp: opened", appUrl);
+                        if (logOpen()) ctx.log("openInApp: opened", appUrl);
                     } else {
                         ctx.log("openInApp: could not open", appUrl);
                         window.open(url, "_blank", "noopener");
@@ -118,11 +169,23 @@ module.exports = {
             act().catch(error => ctx.log("openInApp: handler failed:", String(error)));
         };
 
+        // The middle button uses the same handler when the option is on.
+        const onAuxClick = event => {
+            if (event.button !== 1) return;
+            if (!ctx.option("middleClickOpens", false)) return;
+            onClick(event);
+        };
+
         document.addEventListener("click", onClick, true);
+        document.addEventListener("auxclick", onAuxClick, true);
 
         const keys = Object.keys(RULES).filter(key => enabled(key));
-        ctx.log("openInApp ready for:", keys.join(", ") || "none");
+        const own = customRules().length;
+        ctx.log("openInApp ready for:", keys.join(", ") || "none", own ? "plus " + own + " custom" : "");
 
-        return () => document.removeEventListener("click", onClick, true);
+        return () => {
+            document.removeEventListener("click", onClick, true);
+            document.removeEventListener("auxclick", onAuxClick, true);
+        };
     }
 };

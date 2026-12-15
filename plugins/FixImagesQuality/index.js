@@ -8,21 +8,30 @@
  * attachment on cdn.discordapp.com, with a size cap in chat so a huge picture
  * cannot hang the window. The original address is kept, so a stop puts the
  * picture back exactly as Discord drew it.
+ *
+ * Extra, not in Vencord:
+ *   maxMegapixels  the size cap for a picture in chat, in megapixels
+ *                  (2.4 is Vencord's number: 2000 x 1200)
+ *   retryOnError   if the sharp copy fails to load, fall back to Discord's
+ *                  own picture once instead of showing a broken image
  */
-
-// Above this many pixels the chat copy is scaled down. Same number as Vencord.
-const PIXEL_LIMIT = 2000 * 1200;
 
 module.exports = {
     name: "fixImagesQuality",
     displayName: "FixImagesQuality",
-    description: "Loads images at their original quality. In the image viewer the full picture is used.",
+    description: "Loads images at their original quality. Extra: size cap and broken-image fallback.",
     authors: ["Nuckyz", "Vendicated", "RiftCord"],
 
     start(ctx) {
         const originalImagesInChat = () => !!ctx.option("originalImagesInChat", false);
+        const maxMegapixels = Math.max(0.25, Math.min(64, Number(ctx.option("maxMegapixels", 2.4)) || 2.4));
+        const retryOnError = ctx.option("retryOnError", true) !== false;
+        const pixelLimit = maxMegapixels * 1_000_000;
+
         // img -> the src Discord gave it
         const previous = new Map();
+        // img -> true once the sharp copy failed and fell back
+        const failed = new WeakSet();
         let timer = null;
 
         function sharpSrc(src, isModal, width, height) {
@@ -46,16 +55,16 @@ module.exports = {
             if (isModal || originalImagesInChat()) return url.toString();
 
             const pixels = width * height;
-            if (!pixels || pixels <= PIXEL_LIMIT) return url.toString();
+            if (!pixels || pixels <= pixelLimit) return url.toString();
 
-            const scale = Math.sqrt(pixels / PIXEL_LIMIT);
+            const scale = Math.sqrt(pixels / pixelLimit);
             url.searchParams.set("width", String(Math.round(width / scale)));
             url.searchParams.set("height", String(Math.round(height / scale)));
             return url.toString();
         }
 
         function fixOne(img) {
-            if (!img || img.dataset.riftcordSharp === "1") return;
+            if (!img || img.dataset.riftcordSharp === "1" || failed.has(img)) return;
             if (!img.src || !img.src.includes("/attachments/")) return;
 
             const isModal = !!img.closest('[class*="modal"],[role="dialog"],[aria-modal="true"]');
@@ -82,6 +91,20 @@ module.exports = {
             }, 300);
         }
 
+        // Extra: a sharp copy that will not load goes back to Discord's picture.
+        function onImageError(event) {
+            if (!retryOnError) return;
+            const img = event.target;
+            if (!img || img.tagName !== "IMG" || img.dataset.riftcordSharp !== "1") return;
+            const original = previous.get(img);
+            if (!original) return;
+
+            failed.add(img);
+            delete img.dataset.riftcordSharp;
+            img.src = original;
+            ctx.log("fixImagesQuality: sharp copy failed, kept Discord's picture");
+        }
+
         const observer = new MutationObserver(records => {
             for (const record of records) {
                 if (record.type === "attributes") {
@@ -95,6 +118,8 @@ module.exports = {
             schedule();
         });
 
+        if (retryOnError) document.addEventListener("error", onImageError, true);
+
         pass();
         observer.observe(document.documentElement, {
             childList: true,
@@ -105,6 +130,7 @@ module.exports = {
 
         return () => {
             observer.disconnect();
+            document.removeEventListener("error", onImageError, true);
             if (timer) clearTimeout(timer);
             for (const [img, src] of previous) {
                 try {

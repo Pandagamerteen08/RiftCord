@@ -7,6 +7,9 @@
  * message flags. RiftCord has no menu API, so a right-click waits for Discord's
  * menu to open and adds one item to it. The item sends Discord's own PATCH,
  * through Discord's own request module, so no token is handled here.
+ *
+ * Extra options and behaviour (not in Vencord): copyLinkItem, logActions,
+ * askBeforeSuppress. copyLinkItem adds a "Copy message link" row to the menu.
  */
 
 const EMBED_SUPPRESSED = 1 << 2;
@@ -20,9 +23,26 @@ module.exports = {
     authors: ["rad", "HypedDomi", "Vendicated and Vencord contributors", "RiftCord"],
 
     start(ctx) {
+        const copyLinkItem = !!ctx.option("copyLinkItem", false);
+        const logActions = !!ctx.option("logActions", true);
+        const askBeforeSuppress = !!ctx.option("askBeforeSuppress", false);
+
         let stores = null;
         let api = null;
         let timer = null;
+
+        async function copyLink(link) {
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    await navigator.clipboard.writeText(link);
+                    ctx.log("unsuppressEmbeds: copied", link);
+                    return;
+                }
+            } catch {
+                // Fall through to the log line.
+            }
+            ctx.log("unsuppressEmbeds: copy failed, link is", link);
+        }
 
         function findStores() {
             if (stores) return stores;
@@ -99,12 +119,16 @@ module.exports = {
             const suppressed = (flags & EMBED_SUPPRESSED) !== 0;
             const next = suppressed ? flags & ~EMBED_SUPPRESSED : flags | EMBED_SUPPRESSED;
 
+            if (askBeforeSuppress && !suppressed && typeof window.confirm === "function") {
+                if (!window.confirm("Suppress embeds on this message?")) return;
+            }
+
             try {
                 await client.patch({
                     url: `/channels/${info.channelId}/messages/${info.messageId}`,
                     body: { flags: next }
                 });
-                ctx.log("unsuppressEmbeds: message flags are now", next);
+                if (logActions) ctx.log("unsuppressEmbeds: message flags are now", next);
             } catch (error) {
                 ctx.log("unsuppressEmbeds: request failed:", String(error));
             }
@@ -127,6 +151,23 @@ module.exports = {
                 toggle(info);
             });
             menu.appendChild(item);
+
+            if (copyLinkItem) {
+                const guildId = info.message.guild_id || "@me";
+                const link = "https://discord.com/channels/" + guildId + "/" +
+                    info.channelId + "/" + info.messageId;
+                const copy = document.createElement("div");
+                copy.className = "riftcord-unsuppress-item";
+                copy.setAttribute("role", "menuitem");
+                copy.textContent = "Copy message link";
+                copy.addEventListener("click", event => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    copy.remove();
+                    copyLink(link);
+                });
+                menu.appendChild(copy);
+            }
         }
 
         const onContextMenu = event => {
@@ -163,6 +204,7 @@ module.exports = {
             if (timer) clearTimeout(timer);
             const item = document.getElementById(ITEM_ID);
             if (item) item.remove();
+            for (const node of document.querySelectorAll(".riftcord-unsuppress-item")) node.remove();
             ctx.removeCss("unsuppressEmbeds");
         };
     }

@@ -9,6 +9,11 @@
 //   2. Discord's own reduced-motion hook, if the build exports it under a name
 //      we can find
 // Emoji, avatars, banners and gradient roles all read one of those two.
+//
+// RiftCord extras: `overrideReducedMotion` (on) can stop the matchMedia patch,
+// and `cssFallback` (on) adds a CSS rule that also re-enables animations and
+// transitions under reduced motion. That CSS fallback is a new behaviour that
+// Vencord does not have.
 
 module.exports = {
     name: "alwaysAnimate",
@@ -33,16 +38,35 @@ module.exports = {
             };
         }
 
-        ctx.patch(window, "matchMedia", {
-            instead(args, original) {
-                const query = args[0];
-                const real = original(query);
-                if (!/prefers-reduced-motion/i.test(String(query))) return real;
-                // Discord asks for "reduce" and "no-preference"; both must say
-                // "no reduced motion".
-                return list(query, false);
-            }
-        });
+        const override = ctx.option("overrideReducedMotion", true) !== false;
+        const cssFallback = ctx.option("cssFallback", true) !== false;
+
+        if (override) {
+            ctx.patch(window, "matchMedia", {
+                instead(args, original) {
+                    const query = args[0];
+                    const real = original(query);
+                    if (!/prefers-reduced-motion/i.test(String(query))) return real;
+                    // Discord asks for "reduce" and "no-preference"; both must say
+                    // "no reduced motion".
+                    return list(query, false);
+                }
+            });
+        } else {
+            ctx.log("alwaysAnimate: overrideReducedMotion is off, only Discord's hook is patched");
+        }
+
+        // New in RiftCord: a page-level rule that re-enables motion even if a
+        // Discord build reads the system setting some other way.
+        if (cssFallback) {
+            ctx.css(
+                "alwaysAnimate",
+                "@media (prefers-reduced-motion: reduce){" +
+                    "*,*::before,*::after{animation-duration:revert!important;" +
+                    "animation-delay:0s!important;transition-duration:revert!important}" +
+                    "}"
+            );
+        }
 
         // --- 2. Discord's own hook, when it exists --------------------------
 
@@ -74,6 +98,7 @@ module.exports = {
 
         return () => {
             delete root.dataset.riftcordAnimate;
+            ctx.removeCss("alwaysAnimate");
         };
     }
 };

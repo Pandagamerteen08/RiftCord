@@ -9,6 +9,9 @@
  * `sendMessage` to add the prefix at the moment the message leaves.
  *
  * Discord modules: the message actions object (sendMessage/editMessage).
+ *
+ * RiftCord extras: the `prefix` option (text put before the message) and
+ * `showToast`, plus a short "sent silently" hint when the prefix is added.
  */
 
 const BUTTON_ID = "riftcord-silent-toggle";
@@ -34,12 +37,16 @@ module.exports = {
     start(ctx) {
         const persistState = !!ctx.option("persistState", false);
         const autoDisable = !!ctx.option("autoDisable", true);
+        const prefix = String(ctx.option("prefix", "@silent ")) || "@silent ";
+        const showToast = !!ctx.option("showToast", true);
 
         let enabled = false;
         let saved = false;
         let button = null;
         let mountTimer = null;
         let pollTimer = null;
+        let toast = null;
+        let toastTimer = null;
 
         ctx.css(
             "silentMessageToggle",
@@ -49,7 +56,10 @@ module.exports = {
                 "border-radius:4px;cursor:pointer;color:var(--interactive-normal,#b5bac1)}",
                 "#" + BUTTON_ID + ":hover{color:var(--interactive-hover,#dbdee1);",
                 "background:var(--background-modifier-hover,rgba(79,84,92,.16))}",
-                "#" + BUTTON_ID + ".silent-on{color:var(--status-danger,#f23f43)}"
+                "#" + BUTTON_ID + ".silent-on{color:var(--status-danger,#f23f43)}",
+                "#riftcord-silent-hint{position:fixed;right:18px;bottom:84px;z-index:2147483000;",
+                "padding:4px 10px;border-radius:10px;font:600 12px/16px system-ui,sans-serif;",
+                "color:#fff;background:rgba(88,101,242,.92);pointer-events:none}"
             ].join("")
         );
 
@@ -64,6 +74,22 @@ module.exports = {
             enabled = !!value;
             if (persistState) saved = enabled;
             render();
+        }
+
+        function hint(text) {
+            if (!showToast) return;
+            if (!toast) {
+                toast = document.createElement("div");
+                toast.id = "riftcord-silent-hint";
+                (document.body || document.documentElement).appendChild(toast);
+            }
+            toast.textContent = text;
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                if (toast) toast.remove();
+                toast = null;
+                toastTimer = null;
+            }, 1600);
         }
 
         function chatArea() {
@@ -112,8 +138,9 @@ module.exports = {
                         const message = args[1];
                         if (!message || typeof message.content !== "string") return;
                         if (message.content.length === 0) return;
-                        if (!message.content.startsWith("@silent ")) {
-                            message.content = "@silent " + message.content;
+                        if (!message.content.startsWith(prefix)) {
+                            message.content = prefix + message.content;
+                            hint("Sent as silent message");
                         }
                         if (autoDisable) setEnabled(false);
                     }
@@ -132,6 +159,10 @@ module.exports = {
             if (pollTimer) clearInterval(pollTimer);
             if (button && button.parentElement) button.remove();
             button = null;
+            if (toastTimer) clearTimeout(toastTimer);
+            if (toast) toast.remove();
+            toast = null;
+            toastTimer = null;
             if (!persistState) saved = false;
             enabled = saved;
             ctx.removeCss("silentMessageToggle");

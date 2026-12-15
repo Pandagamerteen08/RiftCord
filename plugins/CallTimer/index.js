@@ -12,6 +12,11 @@
  * small DOM node in the call button row instead, which needs no source patch
  * and is removed again when the plugin stops. The hover card part
  * (showInHoverCard) is not built yet.
+ *
+ * RiftCord extras (not in Vencord):
+ *   - showSeconds: set it to false for a shorter timer (hours and minutes only).
+ *   - warnAfterMinutes: after this many minutes the timer turns amber. 0 is off.
+ *   - copyOnClick: a click on the timer copies "1h 02m 33s" to the clipboard.
  */
 
 const STYLE = "riftcord-callTimer";
@@ -28,7 +33,7 @@ function two(value) {
 }
 
 /** Same two shapes Vencord offers: "30d 23:00:42" and "30d 23h 00m 42s". */
-function formatDuration(ms, human) {
+function formatDuration(ms, human, showSeconds = true) {
     const total = Math.max(0, Math.floor(ms / 1000));
     const days = Math.floor(total / 86400);
     const hours = Math.floor((total % 86400) / 3600);
@@ -39,12 +44,13 @@ function formatDuration(ms, human) {
         const parts = [];
         if (days) parts.push(days + "d");
         if (days || hours) parts.push(hours + "h");
-        if (days || hours || minutes) parts.push(two(minutes) + "m");
-        parts.push(two(seconds) + "s");
+        if (days || hours || minutes || !showSeconds) parts.push(two(minutes) + "m");
+        if (showSeconds) parts.push(two(seconds) + "s");
         return parts.join(" ");
     }
 
-    return (days ? days + "d " : "") + two(hours) + ":" + two(minutes) + ":" + two(seconds);
+    return (days ? days + "d " : "") + two(hours) + ":" + two(minutes) +
+        (showSeconds ? ":" + two(seconds) : "");
 }
 
 /** The row that holds the disconnect/mute buttons, or the connection block. */
@@ -67,18 +73,35 @@ module.exports = {
     description: "Shows how long you have been in the current voice call.",
     authors: ["Vendicated", "RiftCord"],
 
+    formatDuration,
+
     start(ctx) {
         ctx.css(STYLE, CSS);
 
         let node = null;
         let seenAt = 0;
         let loggedHoverCard = false;
+        let lastText = "";
 
         const removeNode = () => {
             if (node) {
                 node.remove();
                 node = null;
             }
+            lastText = "";
+        };
+
+        const onCopy = () => {
+            if (!node) return;
+            try {
+                const clipboard = navigator.clipboard;
+                if (clipboard && typeof clipboard.writeText === "function") {
+                    clipboard.writeText(lastText).catch(() => {});
+                }
+            } catch {
+                /* no clipboard: the log line still shows the text */
+            }
+            ctx.log("callTimer copied", lastText);
         };
 
         const tick = () => {
@@ -103,8 +126,11 @@ module.exports = {
             }
 
             const human = ctx.option("format", "stopwatch") === "human";
+            const showSeconds = ctx.option("showSeconds", true) !== false;
+            const copyOnClick = ctx.option("copyOnClick", true) !== false;
+            const warnAfter = Number(ctx.option("warnAfterMinutes", 0)) || 0;
             const elapsed = connectedAt ? Date.now() - connectedAt : Date.now() - seenAt;
-            const text = formatDuration(elapsed, human);
+            const text = formatDuration(elapsed, human, showSeconds);
 
             if (!node) {
                 const row = findRow();
@@ -113,8 +139,15 @@ module.exports = {
                 node.id = NODE_ID;
                 node.title = "Time in this voice call";
                 row.insertBefore(node, row.firstChild);
+                node.addEventListener("click", onCopy);
             }
-            if (node.textContent !== text) node.textContent = text;
+            if (lastText !== text) {
+                lastText = text;
+                node.textContent = text;
+                node.title = copyOnClick ? "Time in this voice call. Click to copy." : "Time in this voice call";
+            }
+            node.style.color = warnAfter > 0 && elapsed >= warnAfter * 60000 ? "#faa61a" : "";
+            node.style.cursor = copyOnClick ? "pointer" : "";
 
             if (!loggedHoverCard && ctx.option("showInHoverCard", true) === true) {
                 loggedHoverCard = true;
@@ -127,6 +160,7 @@ module.exports = {
 
         return () => {
             clearInterval(timer);
+            if (node) node.removeEventListener("click", onCopy);
             removeNode();
             ctx.removeCss(STYLE);
         };

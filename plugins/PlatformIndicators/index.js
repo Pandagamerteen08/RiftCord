@@ -8,6 +8,11 @@
  *   * next to each name in the member list (option "list")
  *   * next to the author name of each message (option "messages")
  * The icon, the colour and the tooltip follow Vencord.
+ *
+ * RiftCord extras (not in Vencord): `iconSize` sets the icon size (12 to 24),
+ * `showTooltip` turns the hover text on or off, `refreshMs` sets how often the
+ * icons are re-checked, and `copyIdOnClick` copies the user's id when an icon
+ * row is clicked.
  */
 
 const STYLE_ID = "platformIndicators";
@@ -57,24 +62,27 @@ function tooltipFor(platform) {
     return platform.charAt(0).toUpperCase() + platform.slice(1);
 }
 
-function makeIcon(platform, status) {
+function makeIcon(platform, status, size, showTooltip) {
     const spec = ICONS[platform] || ICONS.desktop;
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", spec.viewBox);
-    svg.setAttribute("width", "14");
-    svg.setAttribute("height", "14");
+    svg.setAttribute("width", String(size));
+    svg.setAttribute("height", String(size));
     svg.setAttribute("fill", STATUS_COLOURS[status] || STATUS_COLOURS.offline);
     svg.style.marginLeft = "1px";
-    const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
-    title.textContent = tooltipFor(platform);
+    if (showTooltip) {
+        const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+        title.textContent = tooltipFor(platform);
+        svg.append(title);
+    }
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
     path.setAttribute("d", spec.path);
-    svg.append(title, path);
+    svg.append(path);
     return svg;
 }
 
 /** Replace the icon row for one element, or add it. */
-function draw(ctx, host, statusMap) {
+function draw(ctx, host, statusMap, userId, cfg) {
     const platforms = Object.keys(statusMap || {});
     const key = platforms.map(name => name + ":" + statusMap[name]).join(",");
     const existing = host.querySelector(":scope > .riftcord-platform-indicators");
@@ -90,7 +98,23 @@ function draw(ctx, host, statusMap) {
     row.className = "riftcord-platform-indicators";
     row.setAttribute("data-key", key);
     for (const platform of platforms) {
-        row.appendChild(makeIcon(platform, statusMap[platform]));
+        row.appendChild(makeIcon(platform, statusMap[platform], cfg.size, cfg.showTooltip));
+    }
+    if (cfg.copyIdOnClick && userId) {
+        row.title = "Click to copy this user's ID";
+        row.style.cursor = "pointer";
+        row.addEventListener("click", event => {
+            event.preventDefault();
+            event.stopPropagation();
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(userId);
+                }
+                ctx.log("platformIndicators: copied user id", userId);
+            } catch (error) {
+                ctx.log("platformIndicators: copy failed", String(error));
+            }
+        });
     }
     host.appendChild(row);
 }
@@ -105,6 +129,13 @@ module.exports = {
         const webpack = ctx.webpack;
         let timer = null;
         let stopped = false;
+
+        const cfg = {
+            size: Math.min(24, Math.max(12, Number(ctx.option("iconSize", 14)) || 14)),
+            showTooltip: !!ctx.option("showTooltip", true),
+            copyIdOnClick: !!ctx.option("copyIdOnClick", true)
+        };
+        const refreshMs = Math.min(60_000, Math.max(500, Number(ctx.option("refreshMs", REFRESH_MS)) || REFRESH_MS));
 
         ctx.css(STYLE_ID, CSS);
 
@@ -155,7 +186,7 @@ module.exports = {
                     const userId = node.getAttribute("data-list-item-id").slice("members___".length);
                     if (!userId) continue;
                     const target = node.querySelector('[class*="name"]') || node;
-                    if (target) draw(ctx, target, statusesFor(userId));
+                    if (target) draw(ctx, target, statusesFor(userId), userId, cfg);
                 }
             }
 
@@ -177,7 +208,7 @@ module.exports = {
 
                     const header = node.querySelector("h3");
                     if (!header) continue;
-                    draw(ctx, header, statusesFor(message.author.id));
+                    draw(ctx, header, statusesFor(message.author.id), message.author.id, cfg);
                 }
             }
 
@@ -190,7 +221,7 @@ module.exports = {
             } catch (error) {
                 ctx.log("platform scan failed:", String(error));
             }
-        }, REFRESH_MS);
+        }, refreshMs);
 
         try {
             scan();

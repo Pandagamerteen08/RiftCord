@@ -10,6 +10,9 @@
  * RiftCord cannot rewrite that component. It reads the message text from
  * Discord's own message store and puts the link back under the picture when
  * Discord dropped it.
+ *
+ * RiftCord extras: `linkLabel` picks what the link text shows, `openInNewTab`
+ * picks the tab, and a small Copy button next to the link copies the URL.
  */
 
 const ONLY_LINK = /^\s*(<?https?:\/\/[^\s<>]+>?)\s*$/i;
@@ -22,8 +25,13 @@ module.exports = {
     authors: ["Kyuuhachi", "Sqaaakoi", "RiftCord"],
 
     start(ctx) {
+        const linkLabel = String(ctx.option("linkLabel", "url") || "url");
+        const openInNewTab = !!ctx.option("openInNewTab", true);
+        const copyButton = !!ctx.option("copyButton", true);
+
         let store = null;
         const added = new Set();
+        const timers = new Set();
         let timer = null;
 
         function rowIds(row) {
@@ -36,6 +44,50 @@ module.exports = {
                 if (anchor.getAttribute("href") === href && anchor.textContent.trim()) return true;
             }
             return false;
+        }
+
+        function labelFor(href) {
+            if (linkLabel === "host") {
+                try {
+                    return new URL(href).host;
+                } catch {
+                    return href;
+                }
+            }
+            return href;
+        }
+
+        function copyButtonFor(href) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "riftcord-image-link-copy";
+            button.textContent = "Copy";
+            button.title = "Copy this link";
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                const done = ok => {
+                    button.textContent = ok ? "Copied" : "Copy failed";
+                    const reset = setTimeout(() => {
+                        timers.delete(reset);
+                        button.textContent = "Copy";
+                    }, 1200);
+                    timers.add(reset);
+                };
+                try {
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        Promise.resolve(navigator.clipboard.writeText(href)).then(
+                            () => done(true),
+                            () => done(false)
+                        );
+                    } else {
+                        done(false);
+                    }
+                } catch {
+                    done(false);
+                }
+            });
+            return button;
         }
 
         function handleRow(row) {
@@ -65,10 +117,13 @@ module.exports = {
             line.className = "riftcord-image-link";
             const anchor = document.createElement("a");
             anchor.href = href;
-            anchor.textContent = href;
+            anchor.textContent = labelFor(href);
             anchor.rel = "noreferrer noopener";
-            anchor.target = "_blank";
+            anchor.target = openInNewTab ? "_blank" : "_self";
             line.appendChild(anchor);
+
+            if (copyButton) line.appendChild(copyButtonFor(href));
+
             content.appendChild(line);
             row.dataset.riftcordImageLink = "1";
             added.add(line);
@@ -82,7 +137,12 @@ module.exports = {
 
         ctx.css(
             "imageLink",
-            ".riftcord-image-link{margin-top:2px;font-size:12px;line-height:16px;word-break:break-all}"
+            [
+                ".riftcord-image-link{margin-top:2px;font-size:12px;line-height:16px;word-break:break-all}",
+                ".riftcord-image-link-copy{margin-left:6px;font-size:11px;padding:0 5px;border-radius:3px;",
+                "border:1px solid var(--background-modifier-accent);background:transparent;",
+                "color:var(--text-muted);cursor:pointer}"
+            ].join("")
         );
 
         const stop = ctx.waitFor(
@@ -99,6 +159,8 @@ module.exports = {
         return () => {
             stop();
             if (timer) clearInterval(timer);
+            for (const reset of timers) clearTimeout(reset);
+            timers.clear();
             for (const line of added) {
                 try {
                     const row = line.closest(ROW);

@@ -11,9 +11,17 @@
 //
 // Option keys kept: theme, customTheme, tryDiscordHighlighter, useDevIcon,
 // bgOpacity.
+//
+// Extras beyond Vencord: maxChars (size limit for one block), scanDelayMs,
+// italicComments, doubleClickCopies (double-click a coloured block to copy its
+// code), and RiftCord.shikiCodeblocks.rescan().
 
 const MAX_CHARS = 20000;
 const MAX_TOKENS = 4000;
+
+function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+}
 
 const KEYWORDS = new Set([
     "abstract", "as", "async", "await", "bool", "break", "case", "catch", "char", "class", "const", "constructor",
@@ -92,6 +100,11 @@ module.exports = {
         const preference = Number(ctx.option("tryDiscordHighlighter", 1));
         const useDevIcon = Number(ctx.option("useDevIcon", 1));
         const opacity = Math.max(0, Math.min(100, Number(ctx.option("bgOpacity", 100))));
+        const maxChars = clamp(Number(ctx.option("maxChars", MAX_CHARS)) || MAX_CHARS, 500, 200000);
+        const scanDelay = clamp(Number(ctx.option("scanDelayMs", 250)) || 250, 50, 5000);
+        const italicComments = ctx.option("italicComments", true) !== false;
+        const doubleClickCopies = !!ctx.option("doubleClickCopies", false);
+        const host = typeof window !== "undefined" ? (window.RiftCord = window.RiftCord || {}) : null;
 
         const light = /light|solarized-light|github-light|quiet/i.test(theme || customTheme);
         const palette = light ? "light" : "dark";
@@ -109,7 +122,7 @@ module.exports = {
             const code = pre.querySelector("code");
             if (!code) return;
             const text = code.textContent || "";
-            if (!text || text.length > MAX_CHARS) return;
+            if (!text || text.length > maxChars) return;
             if (done.get(pre) === text) return;
 
             // 2 = prefer Discord's highlighter, 3 = always Discord's.
@@ -139,14 +152,36 @@ module.exports = {
         }
 
         let queued = false;
+        let pendingTimer = null;
         const schedule = () => {
             if (queued) return;
             queued = true;
-            setTimeout(() => {
+            pendingTimer = setTimeout(() => {
                 queued = false;
+                pendingTimer = null;
                 scan();
-            }, 250);
+            }, scanDelay);
         };
+
+        const onDoubleClick = event => {
+            if (!doubleClickCopies) return;
+            const target = event.target;
+            const pre = target && typeof target.closest === "function" ? target.closest("pre[data-rc-theme]") : null;
+            if (!pre) return;
+            const code = pre.querySelector("code");
+            const value = code ? code.textContent || "" : "";
+            if (!value) return;
+            try {
+                if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                    const written = navigator.clipboard.writeText(value);
+                    if (written && typeof written.catch === "function") written.catch(() => {});
+                    ctx.log("shikiCodeblocks: copied a code block");
+                }
+            } catch (error) {
+                ctx.log("shikiCodeblocks: copy failed:", String(error));
+            }
+        };
+        document.addEventListener("dblclick", onDoubleClick, true);
 
         ctx.css(
             "shikiCodeblocks",
@@ -161,17 +196,21 @@ module.exports = {
                 "pre[data-rc-theme] .rc-sh-kw{color:var(--rc-kw)}",
                 "pre[data-rc-theme] .rc-sh-st{color:var(--rc-st)}",
                 "pre[data-rc-theme] .rc-sh-nu{color:var(--rc-nu)}",
-                "pre[data-rc-theme] .rc-sh-cm{color:var(--rc-cm);font-style:italic}",
+                "pre[data-rc-theme] .rc-sh-cm{color:var(--rc-cm)" + (italicComments ? ";font-style:italic" : "") + "}",
                 "pre[data-rc-theme] .rc-sh-fn{color:var(--rc-fn)}"
             ].join("")
         );
 
         const observer = new MutationObserver(schedule);
         observer.observe(document.body || document.documentElement, { childList: true, subtree: true });
+        if (host) host.shikiCodeblocks = { rescan: scan };
         scan();
 
         return () => {
             observer.disconnect();
+            if (pendingTimer) clearTimeout(pendingTimer);
+            document.removeEventListener("dblclick", onDoubleClick, true);
+            if (host) delete host.shikiCodeblocks;
             for (const pre of document.querySelectorAll("pre[data-rc-theme]")) {
                 const code = pre.querySelector("code");
                 if (code) code.textContent = code.textContent;

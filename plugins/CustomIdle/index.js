@@ -7,6 +7,10 @@
  * cannot rewrite code, so it watches the IDLE event on Discord's dispatcher:
  * an idle that comes too early is dropped, and coming back from idle can be
  * held until you say so.
+ *
+ * RiftCord extras: options noticeText, onlineLabel, stayLabel and
+ * snoozeMinutes, and a Snooze button that goes online by itself when the
+ * snooze runs out.
  */
 
 const NOTICE_ID = "riftcord-idle-notice";
@@ -21,9 +25,14 @@ module.exports = {
         const timeoutMinutes = Number(ctx.option("idleTimeout", 10));
         const timeoutMs = timeoutMinutes === 0 ? Infinity : timeoutMinutes * 60_000;
         const remainInIdle = ctx.option("remainInIdle", true) !== false;
+        const noticeText = String(ctx.option("noticeText", "Welcome back! Go online when you are ready.") || "Welcome back! Go online when you are ready.");
+        const onlineLabel = String(ctx.option("onlineLabel", "Go online") || "Go online");
+        const stayLabel = String(ctx.option("stayLabel", "Stay idle") || "Stay idle");
+        const snoozeMinutes = Math.max(0, Math.min(240, Number(ctx.option("snoozeMinutes", 0)) || 0));
 
         let lastActivity = Date.now();
         let notice = null;
+        let snoozeTimer = null;
 
         if (timeoutMinutes === 0) {
             ctx.log("customIdle: auto-idle off");
@@ -61,6 +70,16 @@ module.exports = {
             }
         }
 
+        function snooze() {
+            hideNotice();
+            if (snoozeTimer) clearTimeout(snoozeTimer);
+            snoozeTimer = setTimeout(() => {
+                snoozeTimer = null;
+                goOnline();
+            }, snoozeMinutes * 60_000);
+            ctx.log("customIdle: snoozed for", snoozeMinutes, "minutes");
+        }
+
         function showNotice() {
             if (notice && notice.isConnected) return;
 
@@ -68,21 +87,31 @@ module.exports = {
             notice.id = NOTICE_ID;
 
             const text = document.createElement("div");
-            text.textContent = "Welcome back! Go online when you are ready.";
+            text.textContent = noticeText;
 
             const online = document.createElement("button");
-            online.textContent = "Go online";
+            online.textContent = onlineLabel;
             online.addEventListener("click", () => {
                 hideNotice();
                 goOnline();
             });
 
+            if (snoozeMinutes > 0) {
+                const snoozeButton = document.createElement("button");
+                snoozeButton.className = "plain";
+                snoozeButton.textContent = "Snooze " + snoozeMinutes + " min";
+                snoozeButton.addEventListener("click", snooze);
+                notice.append(text, online, snoozeButton);
+            } else {
+                notice.append(text, online);
+            }
+
             const stay = document.createElement("button");
             stay.className = "plain";
-            stay.textContent = "Stay idle";
+            stay.textContent = stayLabel;
             stay.addEventListener("click", hideNotice);
 
-            notice.append(text, online, stay);
+            notice.appendChild(stay);
             document.body.appendChild(notice);
         }
 
@@ -125,6 +154,7 @@ module.exports = {
 
         return () => {
             stopDispatcher();
+            if (snoozeTimer) clearTimeout(snoozeTimer);
             for (const type of ["mousemove", "keydown", "mousedown", "touchstart", "wheel"]) {
                 window.removeEventListener(type, activity, { capture: true });
             }

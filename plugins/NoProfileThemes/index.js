@@ -11,6 +11,11 @@
  * class that clears the profile gradient and puts the normal background back.
  * Your own profile keeps its theme. Nothing is sent to Discord, and the class
  * is removed from every element when the plugin stops.
+ *
+ * RiftCord extras over Vencord:
+ *   - excludeUsers: user ids in this list keep their profile theme.
+ *   - quietLogs: no "removed N profile theme(s)" log line.
+ *   - altPeek (on by default): hold Alt to see cleared themes again.
  */
 
 const PROFILE = [
@@ -37,7 +42,18 @@ const CSS = [
     ".riftcord-no-profile-theme [style*=\"gradient\"]{",
     "background-image:none!important;background-color:var(--background-floating)!important}",
 
-    ".riftcord-no-profile-theme [class*=\"profileBanner\"]{background-image:none!important}"
+    ".riftcord-no-profile-theme [class*=\"profileBanner\"]{background-image:none!important}",
+
+    "html.riftcord-npt-peek .riftcord-no-profile-theme{",
+    "--profile-gradient-primary-color:revert!important;",
+    "--profile-gradient-secondary-color:revert!important;",
+    "--profile-gradient-overlay-color:revert!important;",
+    "--profile-gradient-button-color:revert!important;",
+    "--profile-theme-primary-color:revert!important;",
+    "--profile-theme-secondary-color:revert!important;",
+    "--profile-body-background-color:revert!important;",
+    "background-image:revert!important;background-color:revert!important}",
+    "html.riftcord-npt-peek .riftcord-no-profile-theme [class*=\"profileBanner\"]{background-image:revert!important}"
 ].join("");
 
 /** The user id in a profile, read from the avatar URL Discord draws. */
@@ -57,6 +73,11 @@ module.exports = {
     start(ctx) {
         let users = null;
         let queued = false;
+
+        const excluded = () =>
+            String(ctx.option("excludeUsers", "") || "").split(/[\s,]+/).filter(Boolean);
+        const quiet = () => !!ctx.option("quietLogs", false);
+        const peekEnabled = () => ctx.option("altPeek", true) !== false;
 
         const myId = () => {
             try {
@@ -81,7 +102,7 @@ module.exports = {
             for (const element of elements) {
                 const id = userIdOf(element);
                 if (!id) continue;
-                const isOther = !me || id !== me;
+                const isOther = (!me || id !== me) && !excluded().includes(id);
                 if (isOther && !element.classList.contains("riftcord-no-profile-theme")) {
                     element.classList.add("riftcord-no-profile-theme");
                     marked++;
@@ -90,7 +111,7 @@ module.exports = {
                 }
             }
 
-            if (marked > 0) ctx.log("noProfileThemes: removed", marked, "profile theme(s)");
+            if (marked > 0 && !quiet()) ctx.log("noProfileThemes: removed", marked, "profile theme(s)");
         };
 
         const schedule = () => {
@@ -100,6 +121,31 @@ module.exports = {
         };
 
         ctx.css("noProfileThemes", CSS);
+
+        // Extra: hold Alt to peek at the themes that were cleared.
+        let peeking = false;
+        const root = () => document.documentElement;
+        const startPeek = () => {
+            if (peeking || !peekEnabled() || !root()) return;
+            peeking = true;
+            root().classList.add("riftcord-npt-peek");
+        };
+        const stopPeek = () => {
+            if (!peeking) return;
+            peeking = false;
+            if (root()) root().classList.remove("riftcord-npt-peek");
+        };
+        const onKeyDown = event => {
+            if (event.key === "Alt") startPeek();
+        };
+        const onKeyUp = event => {
+            if (event.key === "Alt") stopPeek();
+        };
+        const onWindowBlur = () => stopPeek();
+
+        window.addEventListener("keydown", onKeyDown, true);
+        window.addEventListener("keyup", onKeyUp, true);
+        window.addEventListener("blur", onWindowBlur, true);
 
         const observer = new MutationObserver(schedule);
         observer.observe(document.body || document.documentElement, {
@@ -118,6 +164,10 @@ module.exports = {
         );
 
         return () => {
+            stopPeek();
+            window.removeEventListener("keydown", onKeyDown, true);
+            window.removeEventListener("keyup", onKeyUp, true);
+            window.removeEventListener("blur", onWindowBlur, true);
             observer.disconnect();
             ctx.removeCss("noProfileThemes");
             for (const element of document.querySelectorAll(".riftcord-no-profile-theme")) {

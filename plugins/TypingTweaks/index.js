@@ -5,6 +5,11 @@
 // nodes, so each name gets an avatar and the member's role colour.
 // RiftCord reads the same two stores (TypingStore and GuildMemberStore) and
 // draws the line itself in the same place, hiding Discord's own text.
+//
+// Extra options (not in Vencord): `avatarSize` (default 16, clamp 12-32) sets
+// the avatar picture size, and `compactAfter` (default 3, clamp 2-10) sets how
+// many typers switch the line to the "and N others" form. Extra behaviour:
+// click a name to copy that user's mention (<@id>) to the clipboard.
 
 const HOST_SELECTOR = '[class*="typing"]';
 const LINE_CLASS = "riftcord-typing-line";
@@ -151,8 +156,11 @@ module.exports = {
             const showColors = !!ctx.option("showRoleColors", true);
             const alternative = !!ctx.option("alternativeFormatting", true);
 
+            const avatarSize = Math.max(12, Math.min(32, Number(ctx.option("avatarSize", 16)) || 16));
+            const compactAfter = Math.max(2, Math.min(10, Number(ctx.option("compactAfter", 3)) || 3));
+
             // Vencord shows two names and a count when more than three type.
-            const several = alternative && users.length > 3;
+            const several = alternative && users.length > compactAfter;
             const shown = several ? users.slice(0, 2) : users;
 
             const addName = (user, suffix) => {
@@ -163,7 +171,23 @@ module.exports = {
                     if (color) strong.style.color = color;
                 }
                 strong.setAttribute("role", "button");
-                strong.title = user.username || "";
+                strong.title = (user.username || "") + " (click to copy mention)";
+
+                // Extra, not in Vencord: click a name to copy its mention.
+                strong.addEventListener("click", () => {
+                    const mention = "<@" + user.id + ">";
+                    try {
+                        if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard
+                                .writeText(mention)
+                                .catch(() => ctx.log("typingTweaks: copied mention:", mention));
+                        } else {
+                            ctx.log("typingTweaks: copied mention:", mention);
+                        }
+                    } catch (error) {
+                        ctx.log("typingTweaks: copy failed:", String(error));
+                    }
+                });
 
                 if (showAvatars) {
                     const img = document.createElement("img");
@@ -173,7 +197,11 @@ module.exports = {
                     } catch {
                         img.src = "";
                     }
-                    if (img.src) line.appendChild(img);
+                    if (img.src) {
+                        img.style.width = avatarSize + "px";
+                        img.style.height = avatarSize + "px";
+                        line.appendChild(img);
+                    }
                 }
 
                 line.appendChild(strong);

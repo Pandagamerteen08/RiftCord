@@ -1,6 +1,6 @@
 {
-    "name": "vencord",
-    "description": "The switches a typical Vencord install has. This is the normal first run.",
+    "name": "standard",
+    "description": "The everyday set: themes, quick CSS and the popular plugins. The normal first run.",
     "plugins": {
         "quickCss": { "enabled": true },
         "themes": { "enabled": true },

@@ -9,6 +9,11 @@
  * click a stream preview picture. It asks the same store for the big picture
  * when it can find the stream for that user, and otherwise shows the picture
  * you can already see at a larger size.
+ *
+ * RiftCord extras (not in Vencord):
+ *   - wheelZoom: while the preview is open, the mouse wheel scales it from 1x
+ *     to 4x, and a click on the dark edge closes it again.
+ *   - showImageSize: a small line shows the real pixel size of the picture.
  */
 
 const PREVIEW_IMAGE = 'img[class*="streamPreview"], [class*="streamPreview"] img';
@@ -16,9 +21,9 @@ const PREVIEW_IMAGE = 'img[class*="streamPreview"], [class*="streamPreview"] img
 const CSS = [
     "#riftcord-stream-preview{position:fixed;inset:0;z-index:2147483000;",
     "background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;",
-    "cursor:zoom-out}",
+    "cursor:zoom-out;overflow:hidden}",
     "#riftcord-stream-preview img{max-width:92vw;max-height:92vh;border-radius:8px;",
-    "box-shadow:0 12px 48px rgba(0,0,0,.6)}",
+    "box-shadow:0 12px 48px rgba(0,0,0,.6);transition:transform .08s linear}",
     "#riftcord-stream-preview .note{position:absolute;bottom:12px;left:0;right:0;",
     "text-align:center;font:13px/1.4 system-ui,sans-serif;color:#b5bac1}"
 ].join("");
@@ -32,18 +37,40 @@ module.exports = {
     start(ctx) {
         ctx.css("biggerStreamPreview", CSS);
 
+        const wheelZoom = ctx.option("wheelZoom", true) !== false;
+        const showImageSize = ctx.option("showImageSize", true) !== false;
+
         let overlay = null;
+        let scale = 1;
 
         function close() {
             if (overlay) {
                 overlay.remove();
                 overlay = null;
             }
+            scale = 1;
             document.removeEventListener("keydown", onKey);
         }
 
         function onKey(event) {
             if (event.key === "Escape") close();
+            if (!overlay || !wheelZoom) return;
+            if (event.key === "+" || event.key === "=") setScale(scale + 0.25);
+            if (event.key === "-") setScale(scale - 0.25);
+            if (event.key === "0") setScale(1);
+        }
+
+        function setScale(next) {
+            if (!overlay) return;
+            scale = Math.min(4, Math.max(1, next));
+            const picture = overlay.querySelector("img");
+            if (picture) picture.style.transform = "scale(" + scale + ")";
+        }
+
+        function onWheel(event) {
+            if (!wheelZoom || !overlay) return;
+            event.preventDefault();
+            setScale(scale + (event.deltaY < 0 ? 0.25 : -0.25));
         }
 
         /** Ask Discord for the 1280 wide preview of a stream, if we can. */
@@ -83,6 +110,21 @@ module.exports = {
             big.src = url;
             big.alt = "Stream preview";
 
+            if (showImageSize) {
+                big.addEventListener("load", () => {
+                    if (!overlay || !big.naturalWidth) return;
+                    let size = overlay.querySelector(".size");
+                    if (!size) {
+                        size = document.createElement("div");
+                        size.className = "note size";
+                        size.style.bottom = "36px";
+                        overlay.appendChild(size);
+                    }
+                    size.textContent = big.naturalWidth + " x " + big.naturalHeight + " px" +
+                        (scale > 1 ? " (" + Math.round(scale * 100) + "%)" : "");
+                });
+            }
+
             if (url === image.src) {
                 const note = document.createElement("div");
                 note.className = "note";
@@ -92,6 +134,7 @@ module.exports = {
 
             overlay.appendChild(big);
             overlay.addEventListener("click", close);
+            if (wheelZoom) overlay.addEventListener("wheel", onWheel, { passive: false });
             document.body.appendChild(overlay);
             document.addEventListener("keydown", onKey);
         }

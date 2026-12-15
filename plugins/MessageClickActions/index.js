@@ -3,6 +3,11 @@
 // Delete with Backspace + click, edit or reply with a double click.
 // Vencord hooks Discord's message click; RiftCord listens on the document and
 // reads the message from Discord's stores.
+//
+// RiftCord extras beyond Vencord:
+//  - `ignoreBots` (false): leave bot messages alone.
+//  - `confirmDelete` (false): ask before Backspace + click deletes a message.
+//  - `altClickCopy` (true): Alt + click a message copies its text and links.
 
 const ROW = 'li[id^="chat-messages-"]';
 const SEND_MESSAGES = 2048n;
@@ -25,6 +30,27 @@ module.exports = {
         const doubleEdit = () => !!ctx.option("enableDoubleClickToEdit", true);
         const doubleReply = () => !!ctx.option("enableDoubleClickToReply", true);
         const needsModifier = () => !!ctx.option("requireModifier", false);
+        const ignoreBots = () => !!ctx.option("ignoreBots", false);
+        const confirmDelete = () => !!ctx.option("confirmDelete", false);
+        const altClickCopy = () => !!ctx.option("altClickCopy", true);
+
+        function copyText(text) {
+            try {
+                if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                    const result = navigator.clipboard.writeText(text);
+                    if (result && typeof result.then === "function") {
+                        result.then(
+                            () => ctx.log("messageClickActions: copied the message text"),
+                            () => ctx.log("messageClickActions: copy failed")
+                        );
+                    }
+                    return;
+                }
+            } catch {
+                // Fall through to the log line.
+            }
+            ctx.log("messageClickActions: clipboard not available; text:", text.slice(0, 200));
+        }
 
         let backspace = false;
         let stores = null;
@@ -107,10 +133,30 @@ module.exports = {
             const me = myId();
             const isMe = !!(message.author && message.author.id === me);
 
+            if (ignoreBots() && message.author && message.author.bot) return;
+
+            // Alt + click: copy the text and any attachment links.
+            if (event.altKey && altClickCopy()) {
+                const links = (message.attachments || []).map(a => a && a.url).filter(Boolean);
+                const text = (message.content || "") + (links.length ? "\n" + links.join("\n") : "");
+                if (!text.trim()) return;
+                event.preventDefault();
+                event.stopPropagation();
+                copyText(text);
+                return;
+            }
+
             if (backspace) {
                 if (!deleteOnClick()) return;
                 if (!isMe && !can(MANAGE_MESSAGES, channel)) return;
                 if (message.deleted) return;
+                if (confirmDelete()) {
+                    try {
+                        if (typeof window.confirm === "function" && !window.confirm("Delete this message?")) return;
+                    } catch {
+                        // No dialog available: go on and delete.
+                    }
+                }
                 event.preventDefault();
                 event.stopPropagation();
                 try {

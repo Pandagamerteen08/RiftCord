@@ -8,6 +8,10 @@
  * does the next best thing: it reads React's own error code list, and when
  * Discord prints "Minified React error #NNN" to the console it adds the plain
  * text after it. The same decoder is on `RiftCord.reactErrorDecoder(code, ...args)`.
+ *
+ * RiftCord extras: fetchCodes (false = use the saved list only and never touch
+ * the network), plus showChip and chipSeconds: a small on-screen chip with the
+ * decoded text that copies it when you click it.
  */
 
 const CACHE_FOLDER = "reactErrorDecoder";
@@ -19,10 +23,67 @@ module.exports = {
     authors: ["Cyn", "maisymoe"],
 
     start(ctx) {
+        const fetchCodes = ctx.option("fetchCodes", true) !== false;
+        const showChip = !!ctx.option("showChip", false);
+        const rawChipSeconds = Number(ctx.option("chipSeconds", 6));
+        const chipMs = (Number.isFinite(rawChipSeconds) ? Math.min(30, Math.max(1, rawChipSeconds)) : 6) * 1000;
         let codes = null;
         let version = null;
         let originalError = null;
         let consolePatched = false;
+        let chip = null;
+        let chipTimer = null;
+
+        ctx.css(
+            "reactErrorDecoder",
+            ".riftcord-red-chip{position:fixed;left:50%;top:14px;transform:translateX(-50%);" +
+                "z-index:2147483000;max-width:70vw;padding:8px 12px;border-radius:6px;" +
+                "border-left:3px solid #f23f43;background:#111214;color:#f2f3f5;" +
+                "font:500 12px/1.35 system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.4);cursor:pointer}"
+        );
+
+        function hideChip() {
+            if (chipTimer) {
+                clearTimeout(chipTimer);
+                chipTimer = null;
+            }
+            if (chip) {
+                chip.remove();
+                chip = null;
+            }
+        }
+
+        /** RiftCord extra: show the decoded error on screen; click copies it. */
+        function showErrorChip(text) {
+            if (!showChip || typeof document === "undefined") return;
+            hideChip();
+            chip = document.createElement("div");
+            chip.className = "riftcord-red-chip";
+            chip.textContent = "React error: " + text + " (click to copy)";
+            chip.title = "Click to copy the decoded error";
+            chip.addEventListener("click", () => {
+                try {
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(text).then(
+                            () => {
+                                if (chip) chip.textContent = "Copied to clipboard";
+                            },
+                            () => ctx.log("reactErrorDecoder: clipboard refused")
+                        );
+                    }
+                } catch (error) {
+                    ctx.log("reactErrorDecoder: clipboard failed:", String(error));
+                }
+            });
+            (document.body || document.documentElement).appendChild(chip);
+            chipTimer = setTimeout(() => {
+                chipTimer = null;
+                if (chip) {
+                    chip.remove();
+                    chip = null;
+                }
+            }, chipMs);
+        }
 
         const cacheFile = size => ctx.path.join(ctx.dataDir, CACHE_FOLDER, "codes-" + size + ".json");
 
@@ -76,7 +137,10 @@ module.exports = {
             window.console.error = function riftcordConsoleError(...args) {
                 try {
                     const text = decodedFrom(args);
-                    if (text) args = [...args, "\n[reactErrorDecoder] React error " + text];
+                    if (text) {
+                        args = [...args, "\n[reactErrorDecoder] React error " + text];
+                        showErrorChip(text);
+                    }
                 } catch {
                     // Never let the decoder break logging.
                 }
@@ -96,6 +160,11 @@ module.exports = {
             version = String(reactVersion || "");
             codes = readCache(version);
             if (codes) return;
+            if (!fetchCodes) {
+                ctx.log("reactErrorDecoder: no saved code list for React", version, "and fetchCodes is off");
+                codes = null;
+                return;
+            }
 
             const url = "https://raw.githubusercontent.com/facebook/react/v" + version + "/scripts/error-codes/codes.json";
             try {
@@ -131,6 +200,8 @@ module.exports = {
         return () => {
             stopLookup();
             unpatchConsole();
+            hideChip();
+            ctx.removeCss("reactErrorDecoder");
             if (window.RiftCord) delete window.RiftCord.reactErrorDecoder;
             codes = null;
         };

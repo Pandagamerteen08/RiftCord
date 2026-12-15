@@ -12,6 +12,11 @@
  * Vencord adds its entry to Discord's own context menu. RiftCord cannot patch
  * the source of Discord's menu builder, so the button is a small overlay near
  * the mouse instead. The permissions data comes from Discord's own stores.
+ *
+ * RiftCord extras (not in Vencord): `showDenied` lists denied permissions as
+ * well, `sortBy` (`name` or `allowed`) changes the order, `maxRows` caps the
+ * list, `copyPermission` copies a permission name when its row is clicked, and
+ * RiftCord.permissionsViewer.last() returns the last list that was shown.
  */
 
 const MAX_ROWS = 120;
@@ -49,6 +54,11 @@ module.exports = {
         let button = null;
         let panel = null;
         let panelKey = "";
+        let last = null;
+
+        const helper = { last: () => last };
+        window.RiftCord = window.RiftCord || {};
+        window.RiftCord.permissionsViewer = helper;
 
         const CSS_ID = "permissionsViewer";
 
@@ -187,15 +197,26 @@ module.exports = {
             header.append(left, close);
 
             const list = document.createElement("ul");
+            const showDenied = !!ctx.option("showDenied", false);
+            const sortBy = String(ctx.option("sortBy", "name"));
+            const maxRows = Math.max(10, Math.min(500, Number(ctx.option("maxRows", MAX_ROWS)) || MAX_ROWS));
+            const copyPermission = !!ctx.option("copyPermission", true);
             const granted = rows.filter(row => row.granted);
-            const shown = granted.length ? granted : rows.slice(0, MAX_ROWS);
+            let shown = granted.length ? granted : rows;
+            if (showDenied) shown = rows;
+            shown = shown.slice().sort((a, b) =>
+                sortBy === "allowed"
+                    ? Number(b.granted) - Number(a.granted) || a.label.localeCompare(b.label)
+                    : a.label.localeCompare(b.label)
+            );
+            last = shown.map(row => ({ name: row.label, granted: row.granted }));
             if (!shown.length) {
                 const empty = document.createElement("li");
                 empty.className = "empty";
                 empty.textContent = "No permission data for this place.";
                 list.append(empty);
             }
-            for (const row of shown.slice(0, MAX_ROWS)) {
+            for (const row of shown.slice(0, maxRows)) {
                 const item = document.createElement("li");
                 if (!row.granted) item.className = "no";
                 const label = document.createElement("span");
@@ -203,6 +224,24 @@ module.exports = {
                 const mark = document.createElement("span");
                 mark.textContent = row.granted ? "allowed" : "no";
                 item.append(label, mark);
+                if (copyPermission) {
+                    item.title = "Click to copy this permission name";
+                    item.style.cursor = "pointer";
+                    item.addEventListener("click", () => {
+                        try {
+                            if (navigator.clipboard && navigator.clipboard.writeText) {
+                                navigator.clipboard.writeText(row.label).then(
+                                    () => ctx.log("permissionsViewer: copied", row.label),
+                                    () => ctx.log("permissionsViewer: copy refused, name is", row.label)
+                                );
+                            } else {
+                                ctx.log("permissionsViewer: name is", row.label);
+                            }
+                        } catch (error) {
+                            ctx.log("permissionsViewer: copy failed:", String(error));
+                        }
+                    });
+                }
                 list.append(item);
             }
 
@@ -350,6 +389,9 @@ module.exports = {
             closePanel();
             removeButton();
             ctx.removeCss(CSS_ID);
+            if (window.RiftCord && window.RiftCord.permissionsViewer === helper) {
+                delete window.RiftCord.permissionsViewer;
+            }
             void panelKey;
         };
     }

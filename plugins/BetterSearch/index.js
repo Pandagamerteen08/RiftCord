@@ -13,6 +13,11 @@
  * Discord's search endpoint is /guilds/<id>/messages/search. The extra
  * parameters are the ones the client already sends for its own filters, so
  * nothing is invented and no server rule is bent.
+ *
+ * RiftCord extras (not in Vencord): `allowedFilters` limits which filters
+ * run (empty means all), `logMatches` logs the text that was searched for,
+ * and `RiftCord.betterSearch.last()` / `.history()` show the last rewritten
+ * searches.
  */
 
 const FILTERS = {
@@ -60,6 +65,21 @@ module.exports = {
     start(ctx) {
         const filterNames = Object.keys(FILTERS);
 
+        // RiftCord extras.
+        const allowedFilters = () =>
+            String(ctx.option("allowedFilters", "") || "")
+                .split(/[\s,]+/)
+                .filter(Boolean);
+        const logMatches = () => !!ctx.option("logMatches", false);
+        const history = [];
+        const api = {
+            last: () => history[history.length - 1] || null,
+            history: () => history.slice()
+        };
+        const host = typeof window === "undefined" ? globalThis : window;
+        const root = (host.RiftCord = host.RiftCord || {});
+        root.betterSearch = api;
+
         const stop = ctx.waitFor(
             () => ctx.webpack.findByProps("get", "post", "put"),
             rest => {
@@ -78,11 +98,24 @@ module.exports = {
                         const query = options.query;
                         if (!query || typeof query.content !== "string") return;
 
-                        const { rest: text, params, count } = splitQuery(query.content);
+                        const { rest: text, params: allParams, count } = splitQuery(query.content);
                         if (!count) return;
 
+                        // The allowedFilters option limits which filters run.
+                        const allow = allowedFilters();
+                        const params = {};
+                        for (const [key, value] of Object.entries(allParams)) {
+                            if (allow.length === 0 || allow.some(name => FILTERS[name] === key)) {
+                                params[key] = value;
+                            }
+                        }
+                        if (Object.keys(params).length === 0) return;
+
                         options.query = { ...query, content: text, ...params };
+                        history.push({ at: new Date().toISOString(), content: text, params });
+                        if (history.length > 10) history.shift();
                         ctx.log("betterSearch: added", Object.keys(params).join(", "));
+                        if (logMatches()) ctx.log("betterSearch: text was", JSON.stringify(text));
                     }
                 });
 
@@ -93,6 +126,8 @@ module.exports = {
 
         return () => {
             stop();
+            if (root.betterSearch === api) delete root.betterSearch;
+            history.length = 0;
         };
     }
 };

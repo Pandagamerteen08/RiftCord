@@ -7,8 +7,14 @@
  * carry on. RiftCord cannot replace a React component, so this port does the
  * part that is still possible: it sees the error, clears what is stuck (open
  * modals, the expression picker, a context menu, the profile popout, devtools),
- * and offers one button to reload Discord. It never reloads by itself, because
- * an automatic reload can loop.
+ * and offers one button to reload Discord. It never reloads by itself unless
+ * you ask for it, because an automatic reload can loop.
+ *
+ * RiftCord additions on top of Vencord:
+ *   - `writeLog`: append every error line to <dataDir>/logs/crashHandler.log
+ *   - `copyButton`: a "Copy error" button in the banner
+ *   - `autoReloadSeconds`: 0 by default. When set above 0, Discord reloads by
+ *     itself that many seconds after an error, once per plugin run
  */
 
 const BANNER_ID = "riftcord-crash-banner";
@@ -23,8 +29,19 @@ module.exports = {
         const prevent = ctx.option("attemptToPreventCrashes", true) !== false;
         const goHome = ctx.option("attemptToNavigateToHome", false) === true;
 
+        // New RiftCord options.
+        const writeLog = ctx.option("writeLog", true) !== false;
+        const copyButton = ctx.option("copyButton", true) !== false;
+        const rawReload = Number(ctx.option("autoReloadSeconds", 0));
+        const autoReloadMs =
+            Number.isFinite(rawReload) && rawReload > 0 ? Math.min(rawReload, 300) * 1000 : 0;
+        const logFile = ctx.path.join(ctx.dataDir, "logs", "crashHandler.log");
+
         let recovered = false;
         let banner = null;
+        let lastErrorText = "";
+        let autoReloadTimer = null;
+        let autoReloadUsed = false;
 
         ctx.css(
             "crashHandler",
@@ -113,6 +130,16 @@ module.exports = {
             return report;
         }
 
+        function appendLog(line) {
+            if (!writeLog) return;
+            try {
+                ctx.fs.mkdirSync(ctx.path.dirname(logFile), { recursive: true });
+                ctx.fs.appendFileSync(logFile, "[" + new Date().toISOString() + "] " + line + "\n");
+            } catch (error) {
+                ctx.log("crashHandler: cannot write the crash log:", String(error));
+            }
+        }
+
         function showBanner(error) {
             if (banner && banner.isConnected) return;
 
@@ -127,6 +154,26 @@ module.exports = {
             const reload = document.createElement("button");
             reload.textContent = "Reload Discord";
             reload.addEventListener("click", () => window.location.reload());
+            banner.append(title, text, reload);
+
+            // New behaviour: copy the full error text to the clipboard.
+            if (copyButton) {
+                const copy = document.createElement("button");
+                copy.className = "plain";
+                copy.textContent = "Copy error";
+                copy.addEventListener("click", () => {
+                    const full = lastErrorText || "unknown error";
+                    try {
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(full).catch(() => {});
+                        }
+                    } catch {
+                        // The click still logs the text.
+                    }
+                    ctx.log("crashHandler: copied the error text");
+                });
+                banner.append(copy);
+            }
 
             const close = document.createElement("button");
             close.className = "plain";
@@ -135,14 +182,21 @@ module.exports = {
                 if (banner) banner.remove();
                 banner = null;
             });
-
-            banner.append(title, text, reload, close);
+            banner.append(close);
             document.body.appendChild(banner);
         }
 
         const onError = event => {
             const error = event && (event.error || event.message);
+            lastErrorText = error
+                ? error.stack
+                    ? String(error.stack)
+                    : String(error)
+                : event && event.message
+                  ? String(event.message)
+                  : "unknown error";
             ctx.log("crashHandler saw an error:", error ? String(error).slice(0, 200) : "unknown");
+            appendLog(lastErrorText.slice(0, 4000));
 
             if (prevent) {
                 const done = clearStuckState();
@@ -157,6 +211,20 @@ module.exports = {
             }
 
             if (document.body) showBanner(error);
+
+            // New behaviour: optional reload, once, when the user asked for it.
+            if (autoReloadMs > 0 && !autoReloadUsed && !autoReloadTimer) {
+                autoReloadUsed = true;
+                ctx.log("crashHandler: reload in", autoReloadMs / 1000, "seconds");
+                autoReloadTimer = setTimeout(() => {
+                    autoReloadTimer = null;
+                    try {
+                        window.location.reload();
+                    } catch {
+                        // Ignore a refused reload.
+                    }
+                }, autoReloadMs);
+            }
         };
 
         const onRejection = event => {
@@ -171,6 +239,8 @@ module.exports = {
         return () => {
             window.removeEventListener("error", onError);
             window.removeEventListener("unhandledrejection", onRejection);
+            if (autoReloadTimer) clearTimeout(autoReloadTimer);
+            autoReloadTimer = null;
             if (banner) banner.remove();
             banner = null;
             ctx.removeCss("crashHandler");

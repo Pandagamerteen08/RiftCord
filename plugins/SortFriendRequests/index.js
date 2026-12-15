@@ -12,6 +12,10 @@
  * type 3 and 4). A list that holds friends is left in Discord's order.
  *
  * Discord modules: RelationshipStore (getSince, getRelationships).
+ *
+ * RiftCord extras: `dateFormat` ("short" or "iso"), `sortOrder` ("newest" or
+ * "oldest") and `markRecentDays`, which adds a left bar and a class to
+ * requests newer than that many days.
  */
 
 const CLASS_DATE = "riftcord-sfr-date";
@@ -22,8 +26,9 @@ const MONTHS = [
     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
 ];
 
-function formatDate(date) {
+function formatDate(date, format) {
     if (!(date instanceof Date) || Number.isNaN(date.getTime())) return "";
+    if (format === "iso") return date.toISOString().slice(0, 10);
     return MONTHS[date.getMonth()] + " " + date.getDate() + ", " + date.getFullYear();
 }
 
@@ -35,6 +40,9 @@ module.exports = {
 
     start(ctx) {
         const showDates = !!ctx.option("showDates", false);
+        const dateFormat = String(ctx.option("dateFormat", "short")) === "iso" ? "iso" : "short";
+        const sortOrder = String(ctx.option("sortOrder", "newest")) === "oldest" ? "oldest" : "newest";
+        const markRecentDays = Math.max(0, Number(ctx.option("markRecentDays", 0)) || 0);
 
         let store = null;
         let timer = null;
@@ -44,7 +52,8 @@ module.exports = {
             STYLE_ID,
             [
                 "." + CLASS_DATE + "{margin-left:8px;font-size:11px;line-height:14px;",
-                "color:var(--text-muted,#949ba4);white-space:nowrap}"
+                "color:var(--text-muted,#949ba4);white-space:nowrap}",
+                ".riftcord-sfr-recent{box-shadow:inset 3px 0 0 var(--brand-experiment,#5865f2)}"
             ].join("")
         );
 
@@ -95,14 +104,21 @@ module.exports = {
             return { column, list: list.length ? list : Array.from(column.querySelectorAll('[class*="people"][role="listitem"]')) };
         }
 
-        function addDates(entries) {
-            if (!showDates) return;
+        function decorate(entries) {
+            const now = Date.now();
             for (const entry of entries) {
                 const row = entry.row;
+                const date = sinceOf(entry.userId);
+
+                if (markRecentDays > 0 && date) {
+                    const ageDays = (now - date.getTime()) / 86400000;
+                    row.classList.toggle("riftcord-sfr-recent", ageDays <= markRecentDays);
+                }
+
+                if (!showDates) continue;
                 if (row.querySelector("." + CLASS_DATE)) continue;
 
-                const date = sinceOf(entry.userId);
-                const text = formatDate(date);
+                const text = formatDate(date, dateFormat);
                 if (!text) continue;
 
                 const label = document.createElement("span");
@@ -138,7 +154,8 @@ module.exports = {
                         const right = sinceOf(b.userId);
                         const leftTime = left ? left.getTime() : 0;
                         const rightTime = right ? right.getTime() : 0;
-                        return rightTime - leftTime; // newest first, like Vencord
+                        const direction = sortOrder === "oldest" ? -1 : 1;
+                        return (rightTime - leftTime) * direction; // newest first by default
                     });
 
                 const unchanged = sorted.every((entry, index) => entry.row === entries[index].row);
@@ -149,7 +166,7 @@ module.exports = {
                     }
                 }
 
-                addDates(sorted);
+                decorate(sorted);
             } finally {
                 busy = false;
             }
@@ -175,6 +192,9 @@ module.exports = {
             cancelWait();
             if (timer) clearInterval(timer);
             for (const label of document.querySelectorAll("." + CLASS_DATE)) label.remove();
+            for (const row of document.querySelectorAll(".riftcord-sfr-recent")) {
+                row.classList.remove("riftcord-sfr-recent");
+            }
             ctx.removeCss(STYLE_ID);
         };
     }

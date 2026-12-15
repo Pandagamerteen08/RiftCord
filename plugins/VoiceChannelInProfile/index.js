@@ -12,6 +12,10 @@
  * showInMessages (all true by default).
  *
  * Click once to open the channel, click twice to join it.
+ *
+ * RiftCord extras: `iconSize` (12-24 px), `showMemberList` (names in the
+ * tooltip), `showMemberCount` (count in the tooltip) and `altClickCopiesLink`
+ * (Alt+click copies the channel link to the clipboard).
  */
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -157,12 +161,34 @@ module.exports = {
             icon.appendChild(svg);
 
             const inChannel = membersOf(state.channelId);
+            const showMembers = !!ctx.option("showMemberList", true);
+            const showCount = !!ctx.option("showMemberCount", true);
             icon.title =
-                "In voice: " + channelName(state.channel) + (inChannel ? "\n" + inChannel : "");
+                "In voice: " + channelName(state.channel) +
+                (inChannel && showCount ? " (" + inChannel.split(", ").length + ")" : "") +
+                (inChannel && showMembers ? "\n" + inChannel : "");
 
             icon.addEventListener("click", event => {
                 event.preventDefault();
                 event.stopPropagation();
+
+                // RiftCord extra: Alt+click copies the channel link.
+                if (event.altKey && ctx.option("altClickCopiesLink", true)) {
+                    const guildId = (state.channel && state.channel.guild_id) || "@me";
+                    const link = "https://discord.com/channels/" + guildId + "/" + state.channelId;
+                    try {
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(link)
+                                .then(() => ctx.log("userVoiceShow: link copied"))
+                                .catch(() => ctx.log("userVoiceShow: link", link));
+                        } else {
+                            ctx.log("userVoiceShow: link", link);
+                        }
+                    } catch {
+                        ctx.log("userVoiceShow: link", link);
+                    }
+                    return;
+                }
 
                 if (event.detail > 1) {
                     const previous = clickTimers.get(state.channelId);
@@ -207,6 +233,12 @@ module.exports = {
             insert(icon);
         }
 
+        // RiftCord extra: size of the icon, in pixels.
+        function iconSize() {
+            const value = Number(ctx.option("iconSize", 16));
+            return Number.isFinite(value) ? Math.min(24, Math.max(12, Math.round(value))) : 16;
+        }
+
         function markMembers() {
             const items = document.querySelectorAll('[data-list-item-id^="members-"]');
             for (const item of items) {
@@ -215,7 +247,7 @@ module.exports = {
                 if (!userId) continue;
                 const name = item.querySelector('[class*="username"], [class*="name"]');
                 if (!name || !name.parentElement) continue;
-                render(item, userId[1], "member", icon => name.parentElement.appendChild(icon), 16);
+                render(item, userId[1], "member", icon => name.parentElement.appendChild(icon), iconSize());
             }
         }
 
@@ -230,7 +262,7 @@ module.exports = {
                     userId,
                     "message",
                     icon => name.parentElement.insertBefore(icon, name.nextSibling),
-                    20
+                    iconSize() + 4
                 );
             }
         }
@@ -244,7 +276,7 @@ module.exports = {
                 if (!userId) continue;
                 const name = profile.querySelector('[class*="nickname"], [class*="userTagUsername"]');
                 if (!name) continue;
-                render(profile, userId, "profile", icon => name.appendChild(icon), 16);
+                render(profile, userId, "profile", icon => name.appendChild(icon), iconSize());
             }
         }
 

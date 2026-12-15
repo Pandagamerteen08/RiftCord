@@ -6,8 +6,12 @@
 // page. RiftCord has no settings page of that kind, so the same rows are
 // written to <dataDir>/startupTimings.txt, printed as a short summary, and put
 // on `RiftCord.startupTimings` for the DevTools console.
+//
+// RiftCord extras: fileName, maxRows and includeRawTrace options, the slowest
+// step named in the log line, and RiftCord.startupTimings.summary().
 
-const FILE_NAME = "startupTimings.txt";
+const DEFAULT_FILE_NAME = "startupTimings.txt";
+const MAX_ROWS_LIMIT = 10000;
 
 module.exports = {
     name: "startupTimings",
@@ -16,7 +20,14 @@ module.exports = {
     authors: ["Megu", "RiftCord"],
 
     start(ctx) {
-        let written = false;
+        let lastSummary = null;
+
+        const fileName = () => {
+            const raw = String(ctx.option("fileName", DEFAULT_FILE_NAME) || DEFAULT_FILE_NAME);
+            const base = ctx.path.basename(raw).replace(/[^A-Za-z0-9._-]/g, "_");
+            return base || DEFAULT_FILE_NAME;
+        };
+        const maxRows = () => Math.max(0, Math.min(MAX_ROWS_LIMIT, Number(ctx.option("maxRows", 0)) || 0));
 
         function readStore() {
             return ctx.webpack.find(
@@ -27,14 +38,14 @@ module.exports = {
             );
         }
 
-        /** Rows of "start, interval, delta, event", the same numbers Vencord shows. */
-        function buildLines(store) {
+        /** Rows of the startup log: since start, since last step, delta, name. */
+        function buildRows(store) {
             const logs = Array.isArray(store.logs) ? store.logs : [];
             if (logs.length === 0) return null;
 
             const startTime = (logs.find(log => log.timestamp) || {}).timestamp || 0;
             let last = startTime;
-            const lines = [];
+            const rows = [];
 
             for (const log of logs) {
                 const stamp = log.timestamp == null ? last : log.timestamp;
@@ -42,33 +53,68 @@ module.exports = {
                 const sinceLast = (stamp - last) / 1000;
                 last = stamp;
 
-                const delta = log.delta == null ? "" : String(Math.round(log.delta));
-                const name = (log.emoji ? log.emoji + " " : "") + (log.prefix || "") + (log.log || "");
-                lines.push(
-                    sinceStart.toFixed(3) + "s\t" + sinceLast.toFixed(3) + "s\t" + delta + "\t" + name
-                );
+                rows.push({
+                    sinceStart,
+                    sinceLast,
+                    delta: log.delta == null ? "" : String(Math.round(log.delta)),
+                    name: (log.emoji ? log.emoji + " " : "") + (log.prefix || "") + (log.log || "")
+                });
             }
-            return lines;
+            return rows;
+        }
+
+        function summarise(rows) {
+            let slowest = null;
+            for (const row of rows) {
+                if (!slowest || row.sinceLast > slowest.sinceLast) slowest = row;
+            }
+            return {
+                steps: rows.length,
+                totalSeconds: rows.length > 0 ? Number(rows[rows.length - 1].sinceStart.toFixed(3)) : 0,
+                slowest: slowest ? slowest.name : null,
+                slowestSeconds: slowest ? Number(slowest.sinceLast.toFixed(3)) : 0
+            };
         }
 
         function collect(store) {
-            const lines = buildLines(store);
-            if (!lines) {
+            let rows = buildRows(store);
+            if (!rows) {
                 ctx.log("startupTimings: Discord has no timing rows yet");
                 return null;
             }
 
-            const groups = Array.isArray(store.logGroups) ? store.logGroups : [];
-            const serverTrace = (groups.find(group => group && group.serverTrace) || {}).serverTrace;
+            const cap = maxRows();
+            if (cap > 0 && rows.length > cap) rows = rows.slice(0, cap);
+
+            const lines = rows.map(
+                row =>
+                    row.sinceStart.toFixed(3) + "s\t" + row.sinceLast.toFixed(3) + "s\t" + row.delta + "\t" + row.name
+            );
 
             let text = "Start\tInterval\tDelta\tEvent\n" + lines.join("\n") + "\n";
             if (store.endTime_) {
                 text += "\nTrace ended at: " + new Date(store.endTime_).toTimeString() + "\n";
             }
-            if (serverTrace) text += "\nServer trace\n" + serverTrace + "\n";
 
-            const last = lines[lines.length - 1].split("\t");
-            ctx.log("startupTimings:", last[0], "from start,", lines.length, "steps, written to", FILE_NAME);
+            const includeRawTrace = ctx.option("includeRawTrace", true) !== false;
+            if (includeRawTrace) {
+                const groups = Array.isArray(store.logGroups) ? store.logGroups : [];
+                const serverTrace = (groups.find(group => group && group.serverTrace) || {}).serverTrace;
+                if (serverTrace) text += "\nServer trace\n" + serverTrace + "\n";
+            }
+
+            lastSummary = summarise(rows);
+            ctx.log(
+                "startupTimings:",
+                rows.length,
+                "steps,",
+                lastSummary.totalSeconds.toFixed(3) + "s total, slowest:",
+                lastSummary.slowest
+                    ? lastSummary.slowest + " (" + lastSummary.slowestSeconds.toFixed(3) + "s)"
+                    : "none",
+                "written to",
+                fileName()
+            );
             return text;
         }
 
@@ -76,8 +122,7 @@ module.exports = {
             const text = collect(store);
             if (!text) return null;
             try {
-                const file = ctx.path.join(ctx.dataDir, FILE_NAME);
-                ctx.fs.writeFileSync(file, text);
+                ctx.fs.writeFileSync(ctx.path.join(ctx.dataDir, fileName()), text);
             } catch (error) {
                 ctx.log("startupTimings: cannot write the file:", String(error));
             }
@@ -87,13 +132,15 @@ module.exports = {
         const cancel = ctx.waitFor(
             readStore,
             store => {
-                written = true;
                 save(store);
 
                 // A small console helper, so the numbers can be read without
                 // leaving Discord.
                 globalThis.RiftCord = globalThis.RiftCord || {};
-                globalThis.RiftCord.startupTimings = () => save(store);
+                globalThis.RiftCord.startupTimings = {
+                    save: () => save(store),
+                    summary: () => lastSummary
+                };
             },
             { interval: 1000, timeout: 60_000, onTimeout: () => ctx.log("startupTimings: timing store not found") }
         );
@@ -103,7 +150,6 @@ module.exports = {
             if (globalThis.RiftCord && globalThis.RiftCord.startupTimings) {
                 delete globalThis.RiftCord.startupTimings;
             }
-            void written;
         };
     }
 };

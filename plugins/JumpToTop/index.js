@@ -6,6 +6,10 @@
  * React child, so it puts a small button in the same toolbar and calls
  * Discord's own jumpToMessage. If that module is not there, it scrolls the
  * message list to the top instead.
+ *
+ * RiftCord extras: `behavior` picks instant or smooth scrolling, `hideOnTop`
+ * hides the button while the list is already at the top, `buttonLabel` sets
+ * the glyph, and Alt+Home jumps to the top from the keyboard.
  */
 
 const BUTTON_ID = "riftcord-jump-to-top";
@@ -17,6 +21,10 @@ module.exports = {
     authors: ["Kaerion", "RiftCord"],
 
     start(ctx) {
+        const behavior = String(ctx.option("behavior", "instant") || "instant") === "smooth" ? "smooth" : "instant";
+        const hideOnTop = !!ctx.option("hideOnTop", false);
+        const buttonLabel = String(ctx.option("buttonLabel", "\u2191") || "\u2191");
+
         let actions = null;
         let channelStore = null;
 
@@ -62,16 +70,30 @@ module.exports = {
             return null;
         }
 
-        function scrollToTop() {
+        function scrollerEl() {
             const list = document.querySelector('[data-list-id="chat-messages"]');
-            const scroller =
+            return (
                 (list && list.closest('[class*="scroller"]')) ||
-                document.querySelector('[class*="messagesWrapper"] [class*="scroller"]');
+                document.querySelector('[class*="messagesWrapper"] [class*="scroller"]')
+            );
+        }
+
+        function scrollToTop() {
+            const scroller = scrollerEl();
             if (!scroller) {
                 ctx.log("jumpToTop: no message list found");
                 return;
             }
-            scroller.scrollTo({ top: 0, behavior: "instant" });
+            scroller.scrollTo({ top: 0, behavior });
+        }
+
+        function updateVisibility() {
+            if (!hideOnTop) return;
+            const button = document.getElementById(BUTTON_ID);
+            if (!button) return;
+            const scroller = scrollerEl();
+            const atTop = !scroller || scroller.scrollTop <= 4;
+            button.style.display = atTop ? "none" : "";
         }
 
         function jump() {
@@ -108,15 +130,32 @@ module.exports = {
             button.id = BUTTON_ID;
             button.setAttribute("role", "button");
             button.setAttribute("tabindex", "0");
-            button.title = "Jump to top";
+            button.title = "Jump to top (Alt+Home)";
             button.setAttribute("aria-label", "Jump to top");
-            button.textContent = "\u2191";
+            button.textContent = buttonLabel;
             button.addEventListener("click", event => {
                 event.preventDefault();
                 jump();
             });
             bar.prepend(button);
+            updateVisibility();
         }
+
+        const onKeyDown = event => {
+            if (event.altKey && event.key === "Home" && !event.ctrlKey && !event.metaKey) {
+                event.preventDefault();
+                jump();
+            }
+        };
+
+        const onScroll = event => {
+            if (!hideOnTop) return;
+            const scroller = scrollerEl();
+            if (scroller && event.target === scroller) updateVisibility();
+        };
+
+        document.addEventListener("keydown", onKeyDown, true);
+        document.addEventListener("scroll", onScroll, true);
 
         // The header is rebuilt when the channel changes, so the button has to
         // be put back. A light observer is enough; it only looks at children.
@@ -129,6 +168,8 @@ module.exports = {
 
         return () => {
             observer.disconnect();
+            document.removeEventListener("keydown", onKeyDown, true);
+            document.removeEventListener("scroll", onScroll, true);
             const button = document.getElementById(BUTTON_ID);
             if (button) button.remove();
             ctx.removeCss("jumpToTop");

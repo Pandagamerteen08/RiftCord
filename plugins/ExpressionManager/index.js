@@ -11,6 +11,11 @@
  *
  * Cloning needs Discord's upload modal, which is a React component. That part
  * is not here; the copy and open actions are, and so is "remove from recents".
+ *
+ * Extra, not in Vencord:
+ *   * `shiftSkipsMenu` - hold Shift and right-click an emoji or sticker to let
+ *     Discord's own menu open instead of ours
+ *   * `copyIdItem` - adds a "Copy <kind> ID" row that copies the bare number
  */
 
 const EMOJI_URL = /\/emojis\/(\d+)\.(?:png|gif|webp|avif)/i;
@@ -29,6 +34,8 @@ module.exports = {
     start(ctx) {
         const copyAndOpen = () => !!ctx.option("stickerCopyAndOpen", true);
         const recents = () => !!ctx.option("recents", true);
+        const shiftSkipsMenu = () => !!ctx.option("shiftSkipsMenu", true);
+        const copyIdItem = () => !!ctx.option("copyIdItem", false);
 
         let menu = null;
         let menuShadow = null;
@@ -115,6 +122,9 @@ module.exports = {
             const id = emoji ? emoji[1] : sticker[1];
             const kind = emoji ? "emoji" : "sticker";
 
+            // Extra: Shift leaves the click to Discord's own menu.
+            if (shiftSkipsMenu() && event.shiftKey) return;
+
             event.preventDefault();
             event.stopPropagation();
             openMenu(event.clientX, event.clientY);
@@ -130,6 +140,10 @@ module.exports = {
             if (kind === "emoji") {
                 const name = (image.alt || "").replace(/^:|:$/g, "") || label;
                 item("Copy emoji markdown", () => copy("<:" + name + ":" + id + ">"));
+            }
+
+            if (copyIdItem()) {
+                item("Copy " + kind + " ID", () => copy(id));
             }
 
             if (recents()) {

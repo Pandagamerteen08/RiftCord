@@ -11,6 +11,12 @@
  *
  * A guild helper is also put on window.RiftCord for a non-English window,
  * where the dialog text does not match.
+ *
+ * RiftCord extras (not in Vencord): `confirmFirst` asks before the change,
+ * `allowResume` adds a "Resume invites" link to a server whose invites are
+ * paused already (the same PATCH, with the feature taken out), and
+ * `logActions` controls the log line. RiftCord.pauseInvitesForever.resume()
+ * resumes from the console.
  */
 
 const LINK_CLASS = "riftcord-pause-invites";
@@ -35,6 +41,10 @@ module.exports = {
     start(ctx) {
         const links = [];
         let timer = null;
+
+        const confirmFirst = () => !!ctx.option("confirmFirst", false);
+        const allowResume = () => !!ctx.option("allowResume", false);
+        const logActions = () => !!ctx.option("logActions", true);
 
         const rest = () =>
             ctx.webpack.find(
@@ -82,38 +92,62 @@ module.exports = {
             }
         }
 
-        function pause(guild) {
+        function setInvitesPaused(guild, paused) {
+            if (confirmFirst() && typeof window.confirm === "function") {
+                const question = paused
+                    ? "Pause invites in " + (guild.name || guild.id) + "?"
+                    : "Resume invites in " + (guild.name || guild.id) + "?";
+                if (!window.confirm(question)) return;
+            }
             const api = rest();
             if (!api || typeof api.patch !== "function") {
                 ctx.log("pause invites: Discord's REST module was not found, nothing sent");
                 return;
             }
-            const features = Array.from(new Set([...(guild.features || []), "INVITES_DISABLED"]));
-            const done = api.patch({ url: "/guilds/" + guild.id, body: { features } });
+            const features = (guild.features || []).filter(feature => feature !== "INVITES_DISABLED");
+            if (paused) features.push("INVITES_DISABLED");
+            const done = api.patch({ url: "/guilds/" + guild.id, body: { features: Array.from(new Set(features)) } });
             if (done && typeof done.then === "function") {
                 done.then(
-                    () => ctx.log("pause invites: invites are paused in", guild.name || guild.id),
+                    () => {
+                        if (logActions()) {
+                            ctx.log(
+                                paused ? "pause invites: invites are paused in" : "pause invites: invites are resumed in",
+                                guild.name || guild.id
+                            );
+                        }
+                    },
                     error => ctx.log("pause invites: Discord refused the change:", String(error))
                 );
             }
+        }
+
+        function pause(guild) {
+            setInvitesPaused(guild, true);
+        }
+
+        function resume(guild) {
+            setInvitesPaused(guild, false);
         }
 
         function addLink(dialog) {
             if (dialog.querySelector("." + LINK_CLASS)) return;
             const guild = currentGuild();
             if (!guild) return;
-            if ((guild.features || []).includes("INVITES_DISABLED")) return;
+            const paused = (guild.features || []).includes("INVITES_DISABLED");
+            if (paused && !allowResume()) return;
             if (!canManage(guild)) return;
 
             const link = document.createElement("a");
             link.className = LINK_CLASS;
             link.href = "#";
             link.setAttribute("role", "button");
-            link.textContent = " Pause invites forever.";
+            link.textContent = paused ? " Resume invites." : " Pause invites forever.";
             link.style.cssText = "margin-left:4px;color:var(--text-link);cursor:pointer;text-decoration:none";
             link.addEventListener("click", event => {
                 event.preventDefault();
-                pause(guild);
+                if (paused) resume(guild);
+                else pause(guild);
             });
 
             // Put the link after the description text, not after the buttons.
@@ -150,7 +184,7 @@ module.exports = {
 
         // A helper for a window in another language, and for the console.
         window.RiftCord = window.RiftCord || {};
-        window.RiftCord.pauseInvitesForever = () => {
+        const helper = () => {
             const guild = currentGuild();
             if (!guild) {
                 ctx.log("pause invites: open a server first");
@@ -159,6 +193,16 @@ module.exports = {
             pause(guild);
             return true;
         };
+        helper.resume = () => {
+            const guild = currentGuild();
+            if (!guild) {
+                ctx.log("pause invites: open a server first");
+                return false;
+            }
+            resume(guild);
+            return true;
+        };
+        window.RiftCord.pauseInvitesForever = helper;
         ctx.log("pause invites: link added to the dialog, and RiftCord.pauseInvitesForever() is ready");
 
         return () => {
@@ -166,7 +210,9 @@ module.exports = {
             if (timer) clearTimeout(timer);
             for (const link of links) link.remove();
             links.length = 0;
-            if (window.RiftCord) delete window.RiftCord.pauseInvitesForever;
+            if (window.RiftCord && window.RiftCord.pauseInvitesForever === helper) {
+                delete window.RiftCord.pauseInvitesForever;
+            }
         };
     }
 };

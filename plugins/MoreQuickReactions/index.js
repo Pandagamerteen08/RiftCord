@@ -6,6 +6,9 @@
 // code, so it reads Discord's own frequently used emoji list and adds the
 // missing buttons to the hover bar itself. A click sends the same local
 // reaction event Discord sends when you press its own button.
+//
+// RiftCord extras: options iconSize, hoverDelayMs and copyFormat, and a
+// right-click on an extra button copies that emoji as markdown, a link or its name.
 
 const ROW = 'li[id^="chat-messages-"]';
 const ADD_REACTION = 'button[aria-label="Add Reaction"], button[aria-label="Add Reaction…"]';
@@ -72,6 +75,18 @@ module.exports = {
             return emoji.name || "";
         }
 
+        /** The text a right-click on an extra button copies. */
+        function emojiMarkdown(emoji, format) {
+            if (!emoji) return "";
+            const url = emoji.id
+                ? "https://cdn.discordapp.com/emojis/" + emoji.id + (emoji.animated ? ".gif" : ".png")
+                : emoji.surrogate || emoji.name || "";
+            if (format === "url") return url;
+            if (format === "name") return emoji.name || "";
+            if (emoji.id) return "<" + (emoji.animated ? "a" : "") + ":" + (emoji.name || "emoji") + ":" + emoji.id + ">";
+            return emoji.surrogate || (emoji.name ? ":" + emoji.name + ":" : "");
+        }
+
         function buildButton(emoji, ids) {
             const button = document.createElement("button");
             button.type = "button";
@@ -80,12 +95,15 @@ module.exports = {
 
             if (emoji.id) {
                 const img = document.createElement("img");
+                const iconSize = Math.min(32, Math.max(12, Number(ctx.option("iconSize", 18)) || 18));
                 img.src =
                     "https://cdn.discordapp.com/emojis/" +
                     emoji.id +
                     (emoji.animated ? ".gif" : ".png") +
                     "?size=32";
                 img.alt = emojiLabel(emoji);
+                img.style.width = iconSize + "px";
+                img.style.height = iconSize + "px";
                 button.appendChild(img);
             } else {
                 button.textContent = emoji.surrogate || emoji.name || "";
@@ -113,6 +131,24 @@ module.exports = {
                     },
                     userId
                 });
+            });
+
+            // RiftCord extra: right-click copies the emoji as text, not a reaction.
+            button.addEventListener("contextmenu", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                const format = String(ctx.option("copyFormat", "markdown"));
+                const value = emojiMarkdown(emoji, format);
+                let copied = false;
+                try {
+                    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                        navigator.clipboard.writeText(value);
+                        copied = true;
+                    }
+                } catch {
+                    copied = false;
+                }
+                ctx.log(copied ? "moreQuickReactions copied:" : "moreQuickReactions value:", value);
             });
 
             return button;
@@ -161,7 +197,8 @@ module.exports = {
             const row = target.closest(ROW);
             if (!row) return;
             if (hoverTimer) clearTimeout(hoverTimer);
-            hoverTimer = setTimeout(() => addButtons(row), 350);
+            const delay = Math.min(2000, Math.max(0, Number(ctx.option("hoverDelayMs", 350)) || 0));
+            hoverTimer = setTimeout(() => addButtons(row), delay);
         };
 
         const onOut = () => {

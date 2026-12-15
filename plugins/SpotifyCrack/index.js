@@ -14,6 +14,10 @@
  *
  * Discord modules: the Spotify store (isPremium, shouldShowActivity) and the
  * module that mentions SPOTIFY_AUTO_PAUSED.
+ *
+ * RiftCord extras: `forcePremium` (turn the premium part off on its own) and
+ * `showHelper`, which adds `RiftCord.spotifyCrack.status()` in DevTools with
+ * which parts were patched.
  */
 
 module.exports = {
@@ -25,6 +29,24 @@ module.exports = {
     start(ctx) {
         const noAutoPause = !!ctx.option("noSpotifyAutoPause", true);
         const keepOnIdle = !!ctx.option("keepSpotifyActivityOnIdle", false);
+        const forcePremium = !!ctx.option("forcePremium", true);
+        const showHelper = !!ctx.option("showHelper", true);
+
+        const status = { premium: 0, autoPause: 0, idle: false };
+        const host = typeof window !== "undefined" ? window : globalThis;
+        if (showHelper) {
+            host.RiftCord = host.RiftCord || {};
+            host.RiftCord.spotifyCrack = {
+                status: () => ({
+                    premiumStores: status.premium,
+                    autoPauseFunctions: status.autoPause,
+                    idleKept: status.idle,
+                    forcePremium,
+                    noAutoPause,
+                    keepOnIdle
+                })
+            };
+        }
 
         const cancels = [];
         let restored = [];
@@ -32,6 +54,7 @@ module.exports = {
         /* --- 1. Listen Along without the premium check --------------------- */
 
         function patchPremium() {
+            if (!forcePremium) return;
             const candidates = ctx.webpack.findAll(
                 module =>
                     module &&
@@ -68,6 +91,7 @@ module.exports = {
                     ctx.log("spotifyCrack: cannot set isPremium:", String(error));
                 }
             }
+            status.premium = candidates.length;
         }
 
         /* --- 2. No auto-pause inside a voice channel ---------------------- */
@@ -98,6 +122,7 @@ module.exports = {
                 found++;
             }
 
+            status.autoPause = found;
             if (found === 0) {
                 ctx.log("spotifyCrack: auto-pause lives inside a component, that part is off");
             } else {
@@ -131,6 +156,7 @@ module.exports = {
                 }
             });
             cancels.push(cancel);
+            status.idle = true;
             ctx.log("spotifyCrack: activity kept while idle");
         }
 
@@ -169,6 +195,16 @@ module.exports = {
                 }
             }
             restored = [];
+            status.premium = 0;
+            status.autoPause = 0;
+            status.idle = false;
+            if (showHelper && host.RiftCord) {
+                try {
+                    delete host.RiftCord.spotifyCrack;
+                } catch {
+                    // Nothing to undo twice.
+                }
+            }
         };
     }
 };

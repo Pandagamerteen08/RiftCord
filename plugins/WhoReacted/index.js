@@ -8,6 +8,11 @@
  * time you hover a reaction, then keeps the answer. That way a busy channel
  * does not fire one request per reaction on start. The request is the same
  * one Discord's own "who reacted" list makes, through Discord's own client.
+ *
+ * RiftCord extras: `avatarSize` (14-28 px), `hideBots` (leave bots out of the
+ * row), `cacheMinutes` (0 = keep the answer until Discord restarts) and
+ * `copyNamesOnClick` (click a row to copy the reactor names; the row title also
+ * names them).
  */
 
 const AVATAR_PILL = '[class*="reactionInner"], [class*="reaction_"], [class*="reaction "]';
@@ -23,6 +28,14 @@ module.exports = {
         const reactionLimit = Number(ctx.option("reactionLimit", 8));
         const reactorLimit = Number(ctx.option("reactorLimit", 0));
         const onlyWritable = !!ctx.option("disableReadOnlyChannels", false);
+        // RiftCord extras.
+        const avatarSize = (() => {
+            const value = Number(ctx.option("avatarSize", 18));
+            return Number.isFinite(value) ? Math.min(28, Math.max(14, Math.round(value))) : 18;
+        })();
+        const hideBots = !!ctx.option("hideBots", false);
+        const copyNamesOnClick = !!ctx.option("copyNamesOnClick", true);
+        const cacheMinutes = Math.max(0, Number(ctx.option("cacheMinutes", 0)) || 0);
 
         /** "messageId:emojiKey" -> { users, fetched } */
         const cache = new Map();
@@ -76,7 +89,13 @@ module.exports = {
         }
 
         function paint(row, messageKey, users) {
-            if (!users || users.length === 0) return;
+            // RiftCord extra: bots can be left out of the row.
+            if (hideBots) users = (users || []).filter(user => !user.bot);
+            if (!users || users.length === 0) {
+                const old = row.querySelector(".riftcord-whoreacted-row");
+                if (old) old.remove();
+                return;
+            }
             let line = row.querySelector(".riftcord-whoreacted-row");
             if (!line) {
                 line = document.createElement("div");
@@ -85,6 +104,26 @@ module.exports = {
                 reactions.appendChild(line);
             }
             line.textContent = "";
+            line.title = users.slice(0, 25).map(user => user.globalName || user.username || "user").join(", ") +
+                (users.length > 25 ? " and " + (users.length - 25) + " more" : "");
+            if (copyNamesOnClick) {
+                line.style.cursor = "pointer";
+                line.onclick = event => {
+                    event.stopPropagation();
+                    const names = users.map(user => user.globalName || user.username || "user").join(", ");
+                    try {
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(names)
+                                .then(() => ctx.log("whoReacted: names copied"))
+                                .catch(() => ctx.log("whoReacted: names", names));
+                        } else {
+                            ctx.log("whoReacted: names", names);
+                        }
+                    } catch {
+                        ctx.log("whoReacted: names", names);
+                    }
+                };
+            }
             for (const user of users.slice(0, 5)) {
                 const picture = document.createElement("img");
                 picture.className = "riftcord-whoreacted-avatar";
@@ -117,8 +156,13 @@ module.exports = {
                 cache.set(messageKey, entry);
             }
             if (entry.fetched) {
-                paint(row, messageKey, entry.users);
-                return;
+                // RiftCord extra: an old answer can be dropped after cacheMinutes.
+                const stale = cacheMinutes > 0 && entry.at && Date.now() - entry.at > cacheMinutes * 60_000;
+                if (!stale) {
+                    paint(row, messageKey, entry.users);
+                    return;
+                }
+                entry.fetched = false;
             }
             if (!rest || busy) return;
 
@@ -139,6 +183,7 @@ module.exports = {
                     const list = Array.isArray(answer) ? answer : answer && answer.body;
                     entry.users = Array.isArray(list) ? list : [];
                     entry.fetched = true;
+                    entry.at = Date.now();
                     paint(row, messageKey, entry.users);
                 })
                 .catch(error => {
@@ -185,7 +230,7 @@ module.exports = {
             "whoReacted",
             [
                 ".riftcord-whoreacted-row{display:flex;align-items:center;gap:2px;margin:2px 0 0 4px}",
-                ".riftcord-whoreacted-avatar{width:18px;height:18px;border-radius:50%;",
+                ".riftcord-whoreacted-avatar{width:" + avatarSize + "px;height:" + avatarSize + "px;border-radius:50%;",
                 "object-fit:cover;background:#2b2d31}",
                 ".riftcord-whoreacted-more{font:600 11px/1 system-ui,sans-serif;color:#b5bac1;",
                 "margin-left:2px}"
@@ -212,7 +257,10 @@ module.exports = {
 
         return () => {
             document.removeEventListener("mouseover", onOver);
-            for (const line of document.querySelectorAll(".riftcord-whoreacted-row")) line.remove();
+            for (const line of document.querySelectorAll(".riftcord-whoreacted-row")) {
+                line.onclick = null;
+                line.remove();
+            }
             cache.clear();
             ctx.removeCss("whoReacted");
         };

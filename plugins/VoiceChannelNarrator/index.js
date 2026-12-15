@@ -9,6 +9,11 @@
  *
  * The spoken sentences come from <dataDir>/vcNarrator/strings.json. That file
  * is written with the defaults on first start, so it can be edited in place.
+ *
+ * RiftCord extras: `pitch` (0.5-2), `quietWhenDeafened` (do not speak while
+ * you are deafened), `repeatDelayMs` (skip the same sentence repeated within
+ * that time), and a test helper `RiftCord.vcNarrator.test()` that speaks the
+ * join sentence once so you can hear the chosen voice.
  */
 
 const fs = require("fs");
@@ -60,9 +65,19 @@ module.exports = {
         const strings = readStrings(ctx);
         let myLastChannelId;
         let unsubscribes = [];
+        let lastText = "";
+        let lastAt = 0;
 
         const speak = text => {
             if (!text || window.__OVERLAY__) return;
+
+            // RiftCord extra: do not repeat the same sentence too fast.
+            const repeatDelay = Math.max(0, Number(ctx.option("repeatDelayMs", 1500)) || 0);
+            const now = Date.now();
+            if (text === lastText && now - lastAt < repeatDelay) return;
+            lastText = text;
+            lastAt = now;
+
             const utterance = new SpeechSynthesisUtterance(text);
             const wanted = ctx.option("voice", strings.voice);
             const voices = window.speechSynthesis.getVoices();
@@ -70,12 +85,45 @@ module.exports = {
             if (voice) utterance.voice = voice;
             utterance.volume = Number(ctx.option("volume", strings.volume)) || 1;
             utterance.rate = Number(ctx.option("rate", strings.rate)) || 1;
+            // RiftCord extra: pitch, kept between 0.5 and 2 like the other voices.
+            const pitch = Number(ctx.option("pitch", 1));
+            utterance.pitch = Number.isFinite(pitch) ? Math.min(2, Math.max(0.5, pitch)) : 1;
             try {
                 window.speechSynthesis.speak(utterance);
             } catch (error) {
                 ctx.log("vcNarrator: speak failed:", String(error));
             }
         };
+
+        /** RiftCord extra: stay quiet while you are deafened. */
+        const quietNow = () => {
+            const me = ctx.webpack.findByProps("getCurrentUser", "getUser");
+            const voiceStates = ctx.webpack.findByProps("getVoiceStateForChannel");
+            const selected = ctx.webpack.findByProps("getVoiceChannelId", "getChannelId");
+            if (!ctx.option("quietWhenDeafened", false)) return false;
+            if (!me || !voiceStates || !selected) return false;
+            try {
+                const user = me.getCurrentUser();
+                const channelId = selected.getVoiceChannelId();
+                if (!user || !channelId) return false;
+                const state = voiceStates.getVoiceStateForChannel(channelId);
+                return !!(state && (state.deaf || state.selfDeaf));
+            } catch {
+                return false;
+            }
+        };
+
+        // RiftCord extra: a test sentence from DevTools.
+        const helper = {
+            test: () => speak(formatText(
+                messageFor("join"),
+                "Someone",
+                "a voice channel",
+                "Someone",
+                "Someone"
+            ))
+        };
+        if (window.RiftCord && typeof window.RiftCord === "object") window.RiftCord.vcNarrator = helper;
 
         const clean = value => {
             const text = typeof value === "string" ? value : "";
@@ -170,6 +218,7 @@ module.exports = {
                                 ? members.getNick(myGuildId, state.userId) || displayName
                                 : displayName;
 
+                        if (quietNow()) continue;
                         speak(formatText(template, userTag, channelName(id), displayName, nickname));
                     }
                 };
@@ -217,6 +266,7 @@ module.exports = {
         );
 
         return () => {
+            if (window.RiftCord && window.RiftCord.vcNarrator === helper) delete window.RiftCord.vcNarrator;
             for (const undo of unsubscribes.splice(0)) {
                 try {
                     undo();

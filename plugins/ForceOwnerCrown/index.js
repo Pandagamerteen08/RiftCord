@@ -6,6 +6,13 @@
  * true for the guild owner. RiftCord cannot rewrite React, so it reads the
  * owner id from GuildStore and marks the owner's name in the member list and
  * in the chat. The mark is a small crown, the same idea Vencord forces on.
+ *
+ * Extra, not in Vencord:
+ *   crownColor      the crown colour
+ *   crownSize       the crown size in pixels
+ *   showInMemberList  draw the crown in the member list
+ *   showInChat      draw the crown next to the owner's messages
+ *   copyIdOnClick   click the crown to copy the owner's user id
  */
 
 const MARK = "riftcord-owner-crown";
@@ -30,13 +37,40 @@ function nameId(node) {
     return /^\d+$/.test(id) ? id : null;
 }
 
+function copyText(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        const done = navigator.clipboard.writeText(text);
+        if (done && typeof done.catch === "function") done.catch(() => {});
+        return;
+    }
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    try {
+        document.execCommand("copy");
+    } catch {
+        // The crown title already shows the id, so nothing is lost.
+    }
+    area.remove();
+}
+
 module.exports = {
     name: "forceOwnerCrown",
     displayName: "ForceOwnerCrown",
-    description: "Shows the server owner's crown even where Discord hides it.",
-    authors: ["D3SOX", "Nickyux"],
+    description: "Shows the server owner's crown everywhere. Extra: colour, size and click to copy id.",
+    authors: ["D3SOX", "Nickyux", "RiftCord"],
 
     start(ctx) {
+        const crownColor = String(ctx.option("crownColor", "#f0b232") || "#f0b232");
+        const crownSize = Math.max(8, Math.min(32, Number(ctx.option("crownSize", 14)) || 14));
+        const showInMemberList = ctx.option("showInMemberList", true) !== false;
+        const showInChat = ctx.option("showInChat", true) !== false;
+        const copyIdOnClick = ctx.option("copyIdOnClick", true) !== false;
+
         let guildStore = null;
         let ownerId = null;
         let lastGuildId = null;
@@ -46,9 +80,11 @@ module.exports = {
         ctx.css(
             "forceOwnerCrown",
             [
-                "." + MARK + "{display:inline-block;width:14px;height:14px;margin-right:3px;",
-                "vertical-align:-2px;font-size:11px;line-height:1;color:#f0b232}",
-                "." + MARK + " svg{width:14px;height:14px;fill:currentColor}"
+                "." + MARK + "{display:inline-block;width:" + crownSize + "px;height:" + crownSize + "px;",
+                "margin-right:3px;vertical-align:-2px;font-size:" + Math.max(8, crownSize - 3) + "px;",
+                "line-height:1;color:" + crownColor + "}",
+                "." + MARK + " svg{width:" + crownSize + "px;height:" + crownSize + "px;fill:currentColor}",
+                "." + MARK + "[data-copy]{cursor:pointer}"
             ].join("")
         );
 
@@ -61,24 +97,37 @@ module.exports = {
             if (node.querySelector("." + MARK)) return;
             const span = document.createElement("span");
             span.className = MARK;
-            span.title = "Server owner";
+            span.title = copyIdOnClick && ownerId ? "Server owner - click to copy id" : "Server owner";
             span.setAttribute("aria-label", "Server owner");
             span.innerHTML = CROWN_SVG;
+            if (copyIdOnClick && ownerId) {
+                span.dataset.copy = ownerId;
+                span.addEventListener("click", event => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    copyText(ownerId);
+                    span.title = "Copied " + ownerId;
+                });
+            }
             node.prepend(span);
         }
 
         function decorate(root) {
             if (!ownerId || !root || !root.querySelectorAll) return;
 
-            for (const row of root.querySelectorAll(MEMBER_ROW)) {
-                if (memberId(row) !== ownerId) continue;
-                const name = row.querySelector('[class*="username"]');
-                if (name) mark(name);
+            if (showInMemberList) {
+                for (const row of root.querySelectorAll(MEMBER_ROW)) {
+                    if (memberId(row) !== ownerId) continue;
+                    const name = row.querySelector('[class*="username"]');
+                    if (name) mark(name);
+                }
             }
 
-            for (const name of root.querySelectorAll(USERNAME)) {
-                if (nameId(name) !== ownerId) continue;
-                mark(name);
+            if (showInChat) {
+                for (const name of root.querySelectorAll(USERNAME)) {
+                    if (nameId(name) !== ownerId) continue;
+                    mark(name);
+                }
             }
         }
 

@@ -13,6 +13,11 @@
  * live here: WebSocket by default, and a dgram socket when preferUDP is on.
  * The notification filter is written out by hand, because Vencord finds
  * Discord's own filter by its source text and that search does not work here.
+ *
+ * RiftCord extras beyond Vencord: quiet hours (`quietStart` / `quietEnd`, local
+ * time as "HH:MM", works across midnight), `logSuppressed` to log dropped
+ * notifications, and `RiftCord.xsOverlay.quiet()` to ask whether the quiet
+ * window is active right now.
  */
 
 const SUPPRESS_NOTIFICATIONS = 1 << 12;
@@ -58,6 +63,10 @@ module.exports = {
         const lengthBasedTimeout = !!ctx.option("lengthBasedTimeout", true);
         const opacity = Math.max(0, Math.min(1, Number(ctx.option("opacity", 1))));
         const volume = Math.max(0, Math.min(1, Number(ctx.option("volume", 0.2))));
+        // RiftCord extras, not in Vencord. Empty strings mean "off".
+        const quietStart = String(ctx.option("quietStart", "")).trim();
+        const quietEnd = String(ctx.option("quietEnd", "")).trim();
+        const logSuppressed = !!ctx.option("logSuppressed", false);
 
         let socket = null;
         let udp = null;
@@ -177,7 +186,30 @@ module.exports = {
             return udp;
         }
 
+        // RiftCord extra: a quiet-hours window in local time. Both values are
+        // "HH:MM". If either is empty or both are equal, there is no window.
+        function parseClock(text) {
+            const match = /^(\d{1,2}):(\d{2})$/.exec(text);
+            if (!match) return null;
+            const hours = Number(match[1]);
+            const minutes = Number(match[2]);
+            if (hours > 23 || minutes > 59) return null;
+            return hours * 60 + minutes;
+        }
+
+        function inQuietHours(now = new Date()) {
+            const start = parseClock(quietStart);
+            const end = parseClock(quietEnd);
+            if (start === null || end === null || start === end) return false;
+            const minute = now.getHours() * 60 + now.getMinutes();
+            return start < end ? minute >= start && minute < end : minute >= start || minute < end;
+        }
+
         function sendToOverlay(notification) {
+            if (inQuietHours()) {
+                if (logSuppressed) ctx.log("xsOverlay: quiet hours, notification dropped");
+                return;
+            }
             if (preferUDP) {
                 const udpSocket = startUdp();
                 if (udpSocket) {
@@ -369,7 +401,10 @@ module.exports = {
 
         // A test helper, so the port can be checked without waiting for a message.
         const api = (window.RiftCord = window.RiftCord || {});
-        const mine = { test: () => sendOtherNotif("This is a test notification!", "Hello from RiftCord") };
+        const mine = {
+            test: () => sendOtherNotif("This is a test notification!", "Hello from RiftCord"),
+            quiet: () => inQuietHours()
+        };
         api.xsOverlay = mine;
 
         return () => {

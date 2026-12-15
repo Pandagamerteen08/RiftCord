@@ -87,6 +87,13 @@ function setEnabled(name, enabled) {
     return save();
 }
 
+/** Set one plugin option, such as deleteStyle or ignoreUsers. */
+function setOption(name, key, value) {
+    if (typeof key !== "string" || !key || key === "enabled") return false;
+    store.plugins[name] = { ...(store.plugins[name] || {}), [key]: value };
+    return save();
+}
+
 function pluginSettings(name) {
     const plugin = store.plugins[name];
     if (!plugin) return {};
@@ -104,5 +111,6 @@ module.exports = {
     pluginSettings,
     save,
     setEnabled,
+    setOption,
     store
 };

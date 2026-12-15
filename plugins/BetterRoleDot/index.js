@@ -11,6 +11,10 @@
  * copies the fill colour. The "both styles" option changes which element
  * Discord draws; that part is not possible without a component patch, so it is
  * read but not applied, and the log says so once.
+ *
+ * RiftCord extras (not in Vencord): right click a role dot to copy the role
+ * name, the option `copyFormat` to copy `rgb(...)` instead of hex, and the
+ * option `toastDurationMs` to choose how long the toast stays.
  */
 
 const DOT_PATH_PREFIX = "M0 4C0 1.79086";
@@ -33,6 +37,14 @@ function toHex(colour) {
             .join("")
             .toUpperCase()
     );
+}
+
+/** Turn `#rrggbb` into the format the user asked for. */
+function formatColour(hex, format) {
+    if (format !== "rgb") return hex;
+    const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+    if (!match) return hex;
+    return `rgb(${parseInt(match[1], 16)}, ${parseInt(match[2], 16)}, ${parseInt(match[3], 16)})`;
 }
 
 /** The role dot is a 20x20 SVG with one known path. Find it from any node. */
@@ -63,6 +75,9 @@ module.exports = {
     start(ctx) {
         const bothStyles = !!ctx.option("bothStyles", false);
         const copyInPopout = !!ctx.option("copyRoleColorInProfilePopout", false);
+        // RiftCord extras.
+        const copyFormat = () => String(ctx.option("copyFormat", "hex")).toLowerCase();
+        const toastMs = () => Math.max(300, Number(ctx.option("toastDurationMs", 1200)) || 1200);
 
         if (bothStyles) {
             ctx.log("betterRoleDot: bothStyles needs a component patch, so it is not applied");
@@ -83,7 +98,7 @@ module.exports = {
             setTimeout(() => {
                 if (toast) toast.remove();
                 toast = null;
-            }, 1200);
+            }, toastMs());
         };
 
         const onClick = event => {
@@ -95,22 +110,43 @@ module.exports = {
             const hex = toHex(colour);
             if (!hex) return;
 
+            const value = formatColour(hex, copyFormat());
             try {
-                navigator.clipboard.writeText(hex);
+                navigator.clipboard.writeText(value);
             } catch (error) {
                 ctx.log("cannot copy the role colour:", String(error));
                 return;
             }
 
             const name = roleNameFor(dot);
-            ctx.log("copied role colour", hex, name ? `for ${name}` : "");
-            showToast(hex, event.clientX + 8, event.clientY - 26);
+            ctx.log("copied role colour", value, name ? `for ${name}` : "");
+            showToast(value, event.clientX + 8, event.clientY - 26);
 
             event.preventDefault();
             event.stopPropagation();
         };
 
+        // RiftCord extra: right click a role dot copies the role name.
+        const onContextMenu = event => {
+            if (!event.target || typeof event.target.closest !== "function") return;
+            const dot = dotFromNode(event.target);
+            if (!dot) return;
+            const name = roleNameFor(dot);
+            if (!name) return;
+            try {
+                navigator.clipboard.writeText(name);
+            } catch (error) {
+                ctx.log("cannot copy the role name:", String(error));
+                return;
+            }
+            ctx.log("copied role name", name);
+            showToast(name, event.clientX + 8, event.clientY - 26);
+            event.preventDefault();
+            event.stopPropagation();
+        };
+
         document.addEventListener("click", onClick, true);
+        document.addEventListener("contextmenu", onContextMenu, true);
 
         ctx.css(
             "betterRoleDot",
@@ -124,7 +160,9 @@ module.exports = {
 
         return () => {
             document.removeEventListener("click", onClick, true);
+            document.removeEventListener("contextmenu", onContextMenu, true);
             if (toast) toast.remove();
+            toast = null;
             ctx.removeCss("betterRoleDot");
         };
     }

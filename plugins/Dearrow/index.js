@@ -10,6 +10,9 @@
  *
  * Requests go only to sponsor.ajay.app and dearrow-thumb.ajay.app, and only for
  * a video id that is already on your screen.
+ *
+ * RiftCord extras: options buttonLabel, cacheMinutes and minVotes, and an
+ * "Original title: ..." tooltip on the embed while Dearrow is shown.
  */
 
 const EMBED_FRAME = 'iframe[src*="youtube.com/embed/"], iframe[src*="youtube-nocookie.com/embed/"]';
@@ -66,7 +69,7 @@ module.exports = {
     authors: ["Vendicated"],
 
     start(ctx) {
-        // videoId -> { title, thumb } or null
+        // videoId -> { out: { title, thumb } or null, at: time fetched }
         const branding = new Map();
         // frame -> { videoId, button, original, applied }
         const known = new WeakMap();
@@ -75,6 +78,9 @@ module.exports = {
         const mode = replaceMode(ctx.option("replaceElements", REPLACE_ALL));
         const hideButton = !!ctx.option("hideButton", false);
         const byDefault = !!ctx.option("dearrowByDefault", true);
+        const buttonLabel = String(ctx.option("buttonLabel", "D") || "D").slice(0, 4);
+        const cacheMinutes = Math.max(0, Number(ctx.option("cacheMinutes", 0)) || 0);
+        const minVotes = Math.max(0, Number(ctx.option("minVotes", 0)) || 0);
 
         ctx.css(
             "dearrow",
@@ -87,8 +93,11 @@ module.exports = {
         );
 
         async function fetchBranding(videoId) {
-            if (branding.has(videoId)) return branding.get(videoId);
-            branding.set(videoId, null);
+            const saved = branding.get(videoId);
+            if (saved && (cacheMinutes === 0 || Date.now() - saved.at < cacheMinutes * 60_000)) {
+                return saved.out;
+            }
+            branding.set(videoId, { out: null, at: Date.now() });
             try {
                 const response = await fetch(
                     "https://sponsor.ajay.app/api/branding?videoID=" + encodeURIComponent(videoId)
@@ -99,19 +108,20 @@ module.exports = {
                 const thumb = data.thumbnails && data.thumbnails[0];
                 const out = {
                     title:
-                        title && typeof title.votes === "number" && title.votes >= 0 && title.title
+                        title && typeof title.votes === "number" && title.votes >= minVotes && title.title
                             ? String(title.title).replace(/(^|\s)>(\S)/g, "$1$2")
                             : null,
                     thumb:
-                        thumb && typeof thumb.votes === "number" && thumb.votes >= 0 && !thumb.original
+                        thumb && typeof thumb.votes === "number" && thumb.votes >= minVotes && !thumb.original
                             ? "https://dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID=" +
                               encodeURIComponent(videoId) +
                               "&time=" +
                               encodeURIComponent(String(thumb.timestamp))
                             : null
                 };
-                branding.set(videoId, out.title || out.thumb ? out : null);
-                return branding.get(videoId);
+                const usable = out.title || out.thumb ? out : null;
+                branding.set(videoId, { out: usable, at: Date.now() });
+                return usable;
             } catch (error) {
                 ctx.log("dearrow: request failed:", String(error));
                 return null;
@@ -133,6 +143,18 @@ module.exports = {
                 if (!state.original.thumb) state.original.thumb = image.src;
                 image.src = on ? data.thumb : state.original.thumb;
             }
+            // RiftCord extra: show the real title on hover while Dearrow is on.
+            if (!state.tooltipSaved) {
+                state.tooltipSaved = true;
+                state.original.tooltip = box.getAttribute("title");
+            }
+            if (on && data.title && mode !== THUMBS_ONLY) {
+                box.setAttribute("title", "Original title: " + (state.original.title || ""));
+            } else if (state.original.tooltip === null) {
+                box.removeAttribute("title");
+            } else {
+                box.setAttribute("title", state.original.tooltip);
+            }
             state.applied = on;
             if (state.button) state.button.classList.toggle("off", !on);
         }
@@ -150,7 +172,7 @@ module.exports = {
             if (!data) return;
 
             const box = embedBox(frame);
-            const state = { videoId, data, original: {}, applied: false, button: null };
+            const state = { videoId, data, original: {}, applied: false, button: null, tooltipSaved: false };
             known.set(frame, state);
 
             if (byDefault) apply(frame, state, true);
@@ -159,7 +181,7 @@ module.exports = {
                 const button = document.createElement("button");
                 button.className = "riftcord-dearrow" + (byDefault ? "" : " off");
                 button.title = "Toggle Dearrow";
-                button.textContent = "D";
+                button.textContent = buttonLabel;
                 button.addEventListener("click", event => {
                     event.preventDefault();
                     event.stopPropagation();

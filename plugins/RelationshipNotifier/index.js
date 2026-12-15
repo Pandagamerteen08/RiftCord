@@ -10,6 +10,10 @@
  *
  * Vencord marks the removals you do yourself by rewriting the action code.
  * RiftCord patches the same action functions when Discord exposes them.
+ *
+ * RiftCord extras: toastSeconds (how long a notice stays), copyOnToastClick
+ * (click a notice to copy its text) and historySize (keep the last N notices on
+ * `RiftCord.relationshipNotifier.history()`).
  */
 
 const GROUP_DM = 3;
@@ -24,6 +28,13 @@ module.exports = {
 
     start(ctx) {
         const opt = (key, fallback) => !!ctx.option(key, fallback);
+        const rawToastSeconds = Number(ctx.option("toastSeconds", 10));
+        const toastMs = (Number.isFinite(rawToastSeconds) ? Math.min(120, Math.max(1, rawToastSeconds)) : 10) * 1000;
+        const copyOnToastClick = ctx.option("copyOnToastClick", true) !== false;
+        const rawHistory = Number(ctx.option("historySize", 20));
+        const historySize = Number.isFinite(rawHistory) ? Math.max(0, Math.min(200, Math.floor(rawHistory))) : 20;
+        const history = [];
+        const toastTimers = new Set();
         const file = ctx.path.join(ctx.dataDir, "relationshipNotifier", "state.json");
         const manual = { friend: new Set(), guild: new Set(), group: new Set() };
 
@@ -137,12 +148,40 @@ module.exports = {
             box.className = "riftcord-rn-toast";
             box.textContent = text;
             if (color) box.style.borderLeftColor = color;
+            if (copyOnToastClick) {
+                box.title = "Click to copy";
+                box.style.cursor = "pointer";
+                box.addEventListener("click", () => {
+                    try {
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(text).then(
+                                () => {
+                                    box.textContent = "Copied: " + text;
+                                },
+                                () => ctx.log("relationshipNotifier: clipboard refused")
+                            );
+                        }
+                    } catch (error) {
+                        ctx.log("relationshipNotifier: clipboard failed:", String(error));
+                    }
+                });
+            }
             (document.body || document.documentElement).appendChild(box);
-            setTimeout(() => box.remove(), 10_000);
+            const timer = setTimeout(() => {
+                toastTimers.delete(timer);
+                box.remove();
+            }, toastMs);
+            toastTimers.add(timer);
         }
 
         function notify(text, icon, onClick) {
             ctx.log("relationshipNotifier:", text);
+
+            // RiftCord extra: keep a short history the user can read later.
+            if (historySize > 0) {
+                history.push({ at: new Date().toISOString(), text });
+                while (history.length > historySize) history.shift();
+            }
 
             if (opt("notices", false)) toast(text, "#f0b232");
 
@@ -331,6 +370,14 @@ module.exports = {
             );
         }
 
+        window.RiftCord = window.RiftCord || {};
+        window.RiftCord.relationshipNotifier = {
+            history: () => history.slice(),
+            clear: () => {
+                history.length = 0;
+            }
+        };
+
         ctx.css(
             "relationshipNotifier",
             [
@@ -378,8 +425,11 @@ module.exports = {
         return () => {
             stopLookup();
             if (toastTimer) clearTimeout(toastTimer);
+            for (const timer of toastTimers) clearTimeout(timer);
+            toastTimers.clear();
             for (const node of document.querySelectorAll(".riftcord-rn-toast")) node.remove();
             ctx.removeCss("relationshipNotifier");
+            if (window.RiftCord) delete window.RiftCord.relationshipNotifier;
         };
     }
 };

@@ -7,6 +7,12 @@
  * component patcher, so it adds the same indicator as a DOM span inside each
  * channel item and keeps it in step with Discord's typing store. The option
  * keys and the look are the same.
+ *
+ * Extra options (not in Vencord): `maxAvatars` (default 3, clamp 1-6) limits
+ * how many avatar pictures one indicator shows, and `refreshMs` (default 400,
+ * clamp 100-5000) sets how often the indicator looks at the typing store.
+ * Extra behaviour: the tooltip lists the names of who is typing, and the span
+ * carries `data-typing-count` for themes.
  */
 
 const MODE_DOTS = 1;
@@ -50,8 +56,10 @@ function buildIndicator(ctx, users) {
     const wrap = document.createElement("span");
     wrap.className = INDICATOR;
 
+    const maxAvatars = Math.max(1, Math.min(6, Number(ctx.option("maxAvatars", 3)) || 3));
+
     if (mode & MODE_AVATARS) {
-        for (const user of users.slice(0, 3)) {
+        for (const user of users.slice(0, maxAvatars)) {
             const img = document.createElement("img");
             img.src = avatarUrl(user);
             img.alt = user && user.username ? user.username : "typing";
@@ -66,9 +74,14 @@ function buildIndicator(ctx, users) {
         wrap.appendChild(dots);
     }
 
+    // Extra, not in Vencord: name who is typing in the tooltip, and expose the
+    // count as an attribute so themes can style the indicator.
+    const names = users.slice(0, 5).map(user => (user && user.username ? user.username : "Someone"));
+    const more = users.length > 5 ? " and " + (users.length - 5) + " more" : "";
     wrap.title = users.length === 1
-        ? `${users[0] && users[0].username ? users[0].username : "Someone"} is typing`
-        : `${users.length} people are typing`;
+        ? names[0] + " is typing"
+        : names.join(", ") + more + " are typing";
+    wrap.setAttribute("data-typing-count", String(users.length));
     return wrap;
 }
 
@@ -166,13 +179,15 @@ module.exports = {
             }
         };
 
+        const refreshMs = Math.max(100, Math.min(5000, Number(ctx.option("refreshMs", REFRESH_MS)) || REFRESH_MS));
+
         timer = setInterval(() => {
             try {
                 tick();
             } catch (error) {
                 ctx.log("typing indicator tick failed:", String(error));
             }
-        }, REFRESH_MS);
+        }, refreshMs);
 
         return () => {
             stopped = true;

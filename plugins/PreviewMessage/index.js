@@ -7,6 +7,11 @@
  * holds your draft. RiftCord cannot send a local-only message without a bot
  * token, so the preview is a panel above the chat box: your name, your text and
  * the names of the files you picked. Nothing is sent to Discord.
+ *
+ * RiftCord extras (not in Vencord): `maxHeightVh` sets the panel height,
+ * `showTimestamp` adds the clock time, `keepOpenOnInput` refreshes the preview
+ * as you keep typing instead of closing it, and `noteText` changes the footer
+ * line.
  */
 
 const EDITOR = 'div[role="textbox"][contenteditable="true"]';
@@ -57,6 +62,11 @@ module.exports = {
         let panel = null;
         let panelOwner = null;
 
+        const maxHeightVh = Math.min(80, Math.max(15, Number(ctx.option("maxHeightVh", 45)) || 45));
+        const showTimestamp = !!ctx.option("showTimestamp", true);
+        const keepOpenOnInput = !!ctx.option("keepOpenOnInput", false);
+        const noteText = String(ctx.option("noteText", "Local preview only. Nothing was sent to Discord."));
+
         ctx.waitFor(
             () => ctx.webpack.findByProps("getCurrentUser", "getUser"),
             store => {
@@ -92,11 +102,14 @@ module.exports = {
 
             panel = document.createElement("div");
             panel.className = "riftcord-preview-panel";
+            panel.style.maxHeight = maxHeightVh + "vh";
 
             const head = document.createElement("div");
             head.className = "riftcord-preview-head";
             const title = document.createElement("span");
-            title.textContent = "Preview";
+            title.textContent = showTimestamp
+                ? "Preview \u00b7 " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+                : "Preview";
             const close = document.createElement("span");
             close.textContent = "close";
             close.style.cursor = "pointer";
@@ -121,7 +134,7 @@ module.exports = {
 
             const note = document.createElement("div");
             note.className = "riftcord-preview-note";
-            note.textContent = "Local preview only. Nothing was sent to Discord.";
+            note.textContent = noteText;
             panel.appendChild(note);
 
             box.appendChild(panel);
@@ -149,7 +162,10 @@ module.exports = {
 
             // A preview that stays open would cover the box. Close it when the
             // user starts typing again.
-            const onInput = () => closePanel();
+            const onInput = () => {
+                if (keepOpenOnInput) render(box);
+                else closePanel();
+            };
             box.addEventListener("input", onInput, true);
             button.__riftcordCleanup = () => {
                 if (hideTimer) clearTimeout(hideTimer);

@@ -10,6 +10,11 @@
 // Vencord adds the button through its chat-bar API and the picker through
 // Discord's modal. RiftCord draws both with plain DOM, because that API is not
 // in this build yet.
+//
+// Extras beyond Vencord: pickerFormat (the format the picker starts on),
+// buttonLabel (text on the chat-bar button), doubleClickInstant (double-click
+// the button to insert now), a Copy button in the picker, and
+// RiftCord.sendTimestamps.convert(text) / .stamp(seconds, format).
 
 const FORMATS = ["R", "t", "T", "d", "s", "S", "D", "f", "F"];
 
@@ -53,6 +58,13 @@ module.exports = {
 
     start(ctx) {
         const replaceContents = !!ctx.option("replaceMessageContents", true);
+        const wantedFormat = String(ctx.option("pickerFormat", "f") || "f");
+        const pickerFormat = FORMATS.includes(wantedFormat) ? wantedFormat : "f";
+        const buttonLabel = String(ctx.option("buttonLabel", "T") || "T").slice(0, 4) || "T";
+        const doubleClickInstant = !!ctx.option("doubleClickInstant", false);
+        const host = typeof window !== "undefined" ? (window.RiftCord = window.RiftCord || {}) : null;
+        const convert = text => String(text || "").replace(/`\d{1,2}:\d{2} ?(?:AM|PM)?`/gi, parseTime);
+        if (host) host.sendTimestamps = { convert, stamp };
         let panel = null;
         let button = null;
         let outside = null;
@@ -116,7 +128,7 @@ module.exports = {
                 const option = document.createElement("option");
                 option.value = format;
                 option.textContent = format;
-                if (format === "f") option.selected = true;
+                if (format === pickerFormat) option.selected = true;
                 choice.appendChild(option);
             }
 
@@ -126,6 +138,10 @@ module.exports = {
             const insert = document.createElement("button");
             insert.type = "button";
             insert.textContent = "Insert";
+
+            const copy = document.createElement("button");
+            copy.type = "button";
+            copy.textContent = "Copy";
 
             const current = () => {
                 const date = time.value ? new Date(time.value) : new Date();
@@ -145,10 +161,25 @@ module.exports = {
                 }
             });
 
+            copy.addEventListener("click", () => {
+                const text = current();
+                try {
+                    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                        const written = navigator.clipboard.writeText(text);
+                        if (written && typeof written.catch === "function") written.catch(() => {});
+                        preview.textContent = "Copied: " + text;
+                        return;
+                    }
+                } catch {
+                    // Fall through to the text hint.
+                }
+                preview.textContent = "Copy not available. Here it is: " + text;
+            });
+
             time.addEventListener("change", showPreview);
             choice.addEventListener("change", showPreview);
 
-            box.append(time, choice, preview, insert);
+            box.append(time, choice, preview, insert, copy);
             document.body.appendChild(box);
 
             const rect = anchor.getBoundingClientRect();
@@ -171,13 +202,23 @@ module.exports = {
 
             button = document.createElement("div");
             button.className = "riftcord-st-button";
-            button.textContent = "T";
+            button.textContent = buttonLabel;
             button.title = "Insert a timestamp";
             button.setAttribute("role", "button");
             button.addEventListener("click", event => {
                 event.preventDefault();
                 openPanel(button);
             });
+            if (doubleClickInstant) {
+                button.addEventListener("dblclick", event => {
+                    event.preventDefault();
+                    closePanel();
+                    const text = stamp(Math.round(Date.now() / 1000), pickerFormat);
+                    if (!insertIntoChatbox(text + " ")) {
+                        ctx.log("sendTimestamps: double click could not reach the chat box");
+                    }
+                });
+            }
             area.appendChild(button);
             return true;
         }
@@ -227,6 +268,7 @@ module.exports = {
             closePanel();
             if (button) button.remove();
             button = null;
+            if (host) delete host.sendTimestamps;
             ctx.removeCss("sendTimestamps");
         };
     }

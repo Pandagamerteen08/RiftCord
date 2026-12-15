@@ -14,6 +14,9 @@
 // Option key kept from Vencord: onlySnow. Vencord uses it to skip the special
 // event ringtones; here it means "also replace the event beat", because that is
 // the only other ringing sound this layer can see.
+//
+// Extras beyond Vencord: volume, loop, fileName (use your own file in the
+// folder), and RiftCord.secretRingTone.test() to hear the file at once.
 
 const CANDIDATES = ["ringtone.ogg", "ringtone.mp3", "ringtone.wav", "ringtone.m4a"];
 
@@ -27,9 +30,15 @@ module.exports = {
     start(ctx) {
         const folder = ctx.path.join(ctx.dataDir, "secretRingTone");
         const onlySnow = !!ctx.option("onlySnow", false);
+        const wanted = String(ctx.option("fileName", "") || "").trim();
+        const rawVolume = Number(ctx.option("volume", 1));
+        const volume = Number.isFinite(rawVolume) ? Math.max(0, Math.min(1, rawVolume)) : 1;
+        const loop = !!ctx.option("loop", false);
+        const host = typeof window !== "undefined" ? (window.RiftCord = window.RiftCord || {}) : null;
 
+        const names = wanted ? [wanted].concat(CANDIDATES) : CANDIDATES;
         let file = null;
-        for (const name of CANDIDATES) {
+        for (const name of names) {
             const candidate = ctx.path.join(folder, name);
             if (ctx.fs.existsSync(candidate)) {
                 file = candidate;
@@ -43,7 +52,10 @@ module.exports = {
                 folder,
                 "and restart Discord"
             );
-            return;
+            if (host) host.secretRingTone = { file: () => null, test: () => false };
+            return () => {
+                if (host) delete host.secretRingTone;
+            };
         }
 
         // file:// works inside the renderer because RiftCord loads the page
@@ -60,21 +72,39 @@ module.exports = {
         };
 
         // Discord plays the ringtone by starting an audio element. Swap its
-        // source just before it starts.
+        // source just before it starts, and apply the volume and loop options.
         if (typeof HTMLMediaElement !== "undefined") {
             ctx.patch(HTMLMediaElement.prototype, "play", {
                 before() {
                     try {
                         const current = this.currentSrc || this.src || "";
-                        if (isRinging(current) && this.src !== url) {
-                            this.src = url;
-                        }
+                        if (!isRinging(current)) return;
+                        if (this.src !== url) this.src = url;
+                        this.volume = volume;
+                        this.loop = loop;
                     } catch {
                         // A detached element is not a problem.
                     }
                 }
             });
         }
+
+        const test = () => {
+            try {
+                if (typeof Audio === "function") {
+                    const sample = new Audio(url);
+                    sample.volume = volume;
+                    const played = sample.play();
+                    if (played && typeof played.catch === "function") played.catch(() => {});
+                }
+                ctx.log("secretRingTone: test played", file);
+                return true;
+            } catch (error) {
+                ctx.log("secretRingTone: test failed:", String(error));
+                return false;
+            }
+        };
+        if (host) host.secretRingTone = { file: () => file, test };
 
         // Some builds go through WebAudio instead. Catch that path too, by
         // rewriting the url handed to fetch.
@@ -90,7 +120,12 @@ module.exports = {
             window.fetch = patchedFetch;
             return () => {
                 if (window.fetch === patchedFetch) window.fetch = originalFetch;
+                if (host) delete host.secretRingTone;
             };
         }
+
+        return () => {
+            if (host) delete host.secretRingTone;
+        };
     }
 };

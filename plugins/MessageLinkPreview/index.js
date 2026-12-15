@@ -4,6 +4,9 @@
 // Vencord adds a React accessory to a message that holds a Discord message
 // link. RiftCord cannot add React accessories, so it draws a small card under
 // the message instead: the author, the time, the text and a link to jump there.
+//
+// RiftCord extras: options maxTextLength, showTime, showJumpLink,
+// showCopyButton and cacheSize, and a "Copy link" button on each card.
 
 const LINK = /(?<!<)https?:\/\/(?:[\w-]+\.)?discord(?:app)?\.com\/channels\/(\d{17,20}|@me)\/(\d{17,20})\/(\d{17,20})/;
 const MAX_CACHE = 200;
@@ -48,7 +51,8 @@ module.exports = {
 
         function cacheSet(key, value) {
             cache.set(key, value);
-            while (cache.size > MAX_CACHE) cache.delete(cache.keys().next().value);
+            const limit = Math.min(2000, Math.max(10, Number(ctx.option("cacheSize", MAX_CACHE)) || MAX_CACHE));
+            while (cache.size > limit) cache.delete(cache.keys().next().value);
         }
 
         async function fetchMessage(channelId, messageId) {
@@ -100,22 +104,51 @@ module.exports = {
             name.textContent = (message.author && (message.author.global_name || message.author.username)) || "Unknown";
             head.appendChild(name);
 
-            const time = document.createElement("span");
-            time.className = "riftcord-mlp-time";
-            const stamp = message.timestamp ? new Date(message.timestamp) : null;
-            time.textContent = stamp ? stamp.toLocaleString() : "";
-            head.appendChild(time);
+            if (ctx.option("showTime", true)) {
+                const time = document.createElement("span");
+                time.className = "riftcord-mlp-time";
+                const stamp = message.timestamp ? new Date(message.timestamp) : null;
+                time.textContent = stamp ? stamp.toLocaleString() : "";
+                head.appendChild(time);
+            }
 
-            const jump = document.createElement("a");
-            jump.className = "riftcord-mlp-jump";
-            jump.href = link[0];
-            jump.textContent = "Jump";
-            head.appendChild(jump);
+            if (ctx.option("showJumpLink", true)) {
+                const jump = document.createElement("a");
+                jump.className = "riftcord-mlp-jump";
+                jump.href = link[0];
+                jump.textContent = "Jump";
+                head.appendChild(jump);
+            }
+
+            // RiftCord extra: copy the message link without opening it.
+            if (ctx.option("showCopyButton", true)) {
+                const copy = document.createElement("button");
+                copy.type = "button";
+                copy.className = "riftcord-mlp-copy";
+                copy.textContent = "Copy link";
+                copy.addEventListener("click", event => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    let copied = false;
+                    try {
+                        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                            navigator.clipboard.writeText(link[0]);
+                            copied = true;
+                        }
+                    } catch {
+                        copied = false;
+                    }
+                    copy.textContent = copied ? "Copied" : "Copy failed";
+                    ctx.log(copied ? "messageLinkEmbeds copied:" : "messageLinkEmbeds link:", link[0]);
+                });
+                head.appendChild(copy);
+            }
 
             const body = document.createElement("div");
             body.className = "riftcord-mlp-body";
             const content = (message.content || "").trim();
-            body.textContent = content.length > MAX_TEXT ? content.slice(0, MAX_TEXT) + "..." : content || "(no text)";
+            const limit = Math.min(4000, Math.max(100, Number(ctx.option("maxTextLength", MAX_TEXT)) || MAX_TEXT));
+            body.textContent = content.length > limit ? content.slice(0, limit) + "..." : content || "(no text)";
 
             card.append(head, body);
 
@@ -213,7 +246,10 @@ module.exports = {
                 ".riftcord-mlp-jump{margin-left:auto;font-size:11px;color:#00a8fc;text-decoration:none}",
                 ".riftcord-mlp-body{color:#dbdee1}",
                 ".riftcord-mlp-foot{margin-top:2px;font-size:11px;color:#949ba4}",
-                ".riftcord-mlp-deleted{color:#f23f43;border-left-color:#f23f43;background:rgba(242,63,67,.08)}"
+                ".riftcord-mlp-deleted{color:#f23f43;border-left-color:#f23f43;background:rgba(242,63,67,.08)}",
+                ".riftcord-mlp-copy{margin-left:8px;font:inherit;font-size:11px;color:#dbdee1;background:transparent;",
+                "border:1px solid #4e5058;border-radius:4px;padding:0 6px;cursor:pointer}",
+                ".riftcord-mlp-copy:hover{border-color:#5865f2}"
             ].join("")
         );
 

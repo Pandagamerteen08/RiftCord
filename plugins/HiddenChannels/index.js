@@ -15,11 +15,19 @@
  * channel back in the list, but Discord still refuses to open it, so the
  * channel shows the "no access" screen when you click it. Vencord's lock icon
  * and muted style need the same source rewrite, so they are not here yet.
+ *
+ * RiftCord extras (not in Vencord):
+ *   options: `skipCategories` (leave category rows hidden), `markInList`
+ *            (tag the revealed channel rows so it is clear why they are
+ *            there) and `markText` (the small word in that tag).
+ *   behaviour: the revealed rows get a real tag in the channel list, and
+ *            `RiftCord.hiddenChannels.revealed()` lists what was revealed.
  */
 
 const FILTER_ALL = 0;
 const FILTER_VOICE = 1;
 const FILTER_VOICE_WITH_USERS = 2;
+const CATEGORY = 4;
 
 module.exports = {
     name: "showHiddenChannels",
@@ -39,15 +47,18 @@ module.exports = {
     start(ctx) {
         const CSS_ID = "showHiddenChannels";
         const shown = new Set();
+        const marked = new Set();
         let patched = null;
+        let markTimer = null;
 
         ctx.css(
             CSS_ID,
             `
             /* Mark a revealed channel, so it is clear why it is in the list. */
-            [data-list-item-id^="channels___"] [class*="riftcord-hidden"]::after{
-                content:"hidden";margin-left:6px;font-size:10px;letter-spacing:.04em;
-                text-transform:uppercase;color:#f0b232;opacity:.9}
+            [data-list-item-id^="channels___"].riftcord-hidden::after{
+                content:attr(data-riftcord-mark);margin-left:6px;font-size:10px;
+                letter-spacing:.04em;text-transform:uppercase;color:#f0b232;opacity:.9}
+            [data-list-item-id^="channels___"].riftcord-hidden{opacity:.92}
             `
         );
 
@@ -92,10 +103,55 @@ module.exports = {
         function wanted(channel) {
             const mode = filter();
             if (!channel.guild_id) return false;
+            // Extra: a category row can stay hidden if the user asks for it.
+            if (ctx.option("skipCategories", false) && channel.type === CATEGORY) return false;
             if (mode === FILTER_ALL) return true;
             if (!isVocal(channel)) return false;
             if (mode === FILTER_VOICE) return true;
             return hasUsers(channel.id);
+        }
+
+        function clearMarks() {
+            for (const row of marked) {
+                try {
+                    row.classList.remove("riftcord-hidden");
+                    delete row.dataset.riftcordMark;
+                } catch {
+                    // The row may be gone already.
+                }
+            }
+            marked.clear();
+        }
+
+        /** Extra: tag revealed channel rows in the channel list. */
+        function markRows() {
+            if (!ctx.option("markInList", true)) {
+                clearMarks();
+                return;
+            }
+            const text = String(ctx.option("markText", "hidden") || "hidden");
+            for (const row of document.querySelectorAll('[data-list-item-id^="channels___"]')) {
+                const listId = row.getAttribute("data-list-item-id") || "";
+                const rowId = listId.slice("channels___".length);
+                if (!shown.has(rowId)) continue;
+                if (!row.classList.contains("riftcord-hidden")) {
+                    row.classList.add("riftcord-hidden");
+                    row.dataset.riftcordMark = text.slice(0, 16);
+                    marked.add(row);
+                }
+            }
+        }
+
+        function scheduleMarks() {
+            if (markTimer) return;
+            markTimer = setTimeout(() => {
+                markTimer = null;
+                try {
+                    markRows();
+                } catch (error) {
+                    ctx.log("showHiddenChannels: mark failed:", String(error));
+                }
+            }, 300);
         }
 
         function startPatching(found) {
@@ -124,6 +180,7 @@ module.exports = {
 
                     // Remember the channel so the CSS marker can find it.
                     shown.add(channel.id);
+                    scheduleMarks();
                     return true;
                 }
             });
@@ -145,13 +202,26 @@ module.exports = {
             }
         );
 
+        // Extra: a small console helper that lists what was revealed.
+        const root = typeof window === "object" ? window : null;
+        if (root) {
+            if (!root.RiftCord) root.RiftCord = {};
+            root.RiftCord.hiddenChannels = {
+                revealed: () => [...shown],
+                count: () => shown.size
+            };
+        }
+
         return () => {
             if (patched) {
                 patched();
                 patched = null;
             }
+            if (markTimer) clearTimeout(markTimer);
+            clearMarks();
             shown.clear();
             ctx.removeCss(CSS_ID);
+            if (root && root.RiftCord) delete root.RiftCord.hiddenChannels;
         };
     }
 };

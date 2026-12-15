@@ -26,7 +26,7 @@ use crate::paths;
 pub const BUILTIN: &[(&str, &str)] = &[
     ("full", include_str!("../../../config/presets/full.json")),
     ("minimal", include_str!("../../../config/presets/minimal.json")),
-    ("vencord", include_str!("../../../config/presets/vencord.json")),
+    ("standard", include_str!("../../../config/presets/standard.json")),
 ];
 
 /// What one apply changed.

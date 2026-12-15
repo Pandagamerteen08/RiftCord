@@ -7,6 +7,10 @@
  * the reply bar. Ctrl+Shift+Up / Ctrl+Shift+Down does the same to edit your own
  * messages. Vencord hooks Discord's reply and edit actions; RiftCord sends the
  * same actions through Discord's own dispatcher.
+ *
+ * RiftCord extras: wrapAround (keep stepping from the first message back to
+ * the last), showHint and hintMs (a small chip that names who you are replying
+ * to, or that you are editing a message).
  */
 
 const EPHEMERAL = 1 << 6;
@@ -22,9 +26,50 @@ module.exports = {
 
     start(ctx) {
         const isMac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+        const wrapAround = !!ctx.option("wrapAround", false);
+        const showHint = !!ctx.option("showHint", false);
+        const rawHintMs = Number(ctx.option("hintMs", 1500));
+        const hintMs = Number.isFinite(rawHintMs) ? Math.min(10_000, Math.max(300, rawHintMs)) : 1500;
         let mods = null;
         let replyingId = null;
         let editingId = null;
+        let hintNode = null;
+        let hintTimer = null;
+
+        ctx.css(
+            "quickReplyHint",
+            ".riftcord-qr-hint{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);" +
+                "z-index:2147483000;padding:6px 10px;border-radius:6px;background:#111214;color:#f2f3f5;" +
+                "font:500 12px/1.2 system-ui,sans-serif;box-shadow:0 4px 12px rgba(0,0,0,.35);pointer-events:none}"
+        );
+
+        function hideHint() {
+            if (hintTimer) {
+                clearTimeout(hintTimer);
+                hintTimer = null;
+            }
+            if (hintNode) {
+                hintNode.remove();
+                hintNode = null;
+            }
+        }
+
+        /** RiftCord extra: a small chip that says what QuickReply just picked. */
+        function showStepHint(text) {
+            if (!showHint || typeof document === "undefined") return;
+            hideHint();
+            hintNode = document.createElement("div");
+            hintNode.className = "riftcord-qr-hint";
+            hintNode.textContent = text;
+            (document.body || document.documentElement).appendChild(hintNode);
+            hintTimer = setTimeout(() => {
+                hintTimer = null;
+                if (hintNode) {
+                    hintNode.remove();
+                    hintNode = null;
+                }
+            }, hintMs);
+        }
 
         function readSettings() {
             try {
@@ -129,7 +174,11 @@ module.exports = {
                 if (id === null || id === undefined) return messages[messages.length - 1];
                 const index = messages.findIndex(message => message.id === id);
                 if (index === -1) return messages[messages.length - 1];
-                const next = isUp ? index - 1 : index + 1;
+                let next = isUp ? index - 1 : index + 1;
+                if (next < 0 || next >= messages.length) {
+                    if (!wrapAround) return null;
+                    next = (next + messages.length) % messages.length;
+                }
                 return messages[next] || null;
             };
 
@@ -161,6 +210,7 @@ module.exports = {
                     type: "DELETE_PENDING_REPLY",
                     channelId: mods.selected.getChannelId()
                 });
+                showStepHint("QuickReply: no more messages to reply to");
                 return;
             }
 
@@ -180,6 +230,8 @@ module.exports = {
                 // Focus is a nicety; the reply bar is already open.
             }
             jumpIfOffScreen(target.id, message.id);
+            const author = message.author || {};
+            showStepHint("QuickReply: replying to " + (author.globalName || author.username || "a message"));
         }
 
         function nextEdit(isUp) {
@@ -204,6 +256,7 @@ module.exports = {
                 _isQuickEdit: true
             });
             jumpIfOffScreen(message.channel_id, message.id);
+            showStepHint("QuickReply: editing your message");
         }
 
         const onKeydown = event => {
@@ -264,6 +317,8 @@ module.exports = {
         return () => {
             stopLookup();
             document.removeEventListener("keydown", onKeydown, true);
+            hideHint();
+            ctx.removeCss("quickReplyHint");
         };
     }
 };

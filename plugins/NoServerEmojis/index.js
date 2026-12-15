@@ -9,6 +9,11 @@
 // Discord draws a server emoji as an image under /emojis/<id>.<ext>. A unicode
 // emoji is text, so it is never touched. The id maps to one server through the
 // emoji store, which is how the "current server only" option can work.
+//
+// RiftCord extras over Vencord:
+//   - allowedGuilds: servers in this list always keep their emojis visible.
+//   - scanDelayMs: how long to wait before a menu rescan (default 120).
+//   - RiftCord.noServerEmojis.count() shows how many rows are hidden right now.
 
 const HIDDEN = "riftcord-hide-emoji";
 const IMAGE = /\/emojis\/(\d+)\.(?:webp|png|gif|avif)/;
@@ -22,6 +27,13 @@ module.exports = {
 
     start(ctx) {
         const mode = () => String(ctx.option("shownEmojis", "onlyUnicode"));
+        const allowed = () =>
+            String(ctx.option("allowedGuilds", "") || "").split(/[\s,]+/).filter(Boolean);
+        const delay = () => {
+            const value = Number(ctx.option("scanDelayMs", 120));
+            return Number.isFinite(value) && value >= 20 ? value : 120;
+        };
+        let hiddenCount = 0;
 
         let emojiStore = null;
         let guildStore = null;
@@ -62,6 +74,7 @@ module.exports = {
         function hide(guildId) {
             const shown = mode();
             if (shown === "all") return false;
+            if (guildId != null && allowed().includes(String(guildId))) return false;
             if (shown === "onlyUnicode") return true;
             if (shown === "currentServer") {
                 const current = currentGuildId();
@@ -102,6 +115,7 @@ module.exports = {
                 row.classList.add(HIDDEN);
                 marked++;
             }
+            hiddenCount = marked;
             return marked;
         }
 
@@ -118,7 +132,7 @@ module.exports = {
                 timer = null;
                 clearMarks();
                 scan();
-            }, 120);
+            }, delay());
         };
 
         const observer = new MutationObserver(queue);
@@ -143,11 +157,18 @@ module.exports = {
 
         queue();
 
+        // Extra: a console helper that reports the hidden count.
+        const helper = { count: () => hiddenCount };
+        const namespace = (window.RiftCord = window.RiftCord || {});
+        namespace.noServerEmojis = helper;
+
         return () => {
             stopStore();
             observer.disconnect();
             if (timer) clearTimeout(timer);
+            if (namespace.noServerEmojis === helper) delete namespace.noServerEmojis;
             clearMarks();
+            hiddenCount = 0;
             ctx.removeCss("noServerEmojis");
         };
     }

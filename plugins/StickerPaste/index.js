@@ -5,6 +5,9 @@
 // chat box. RiftCord cannot put a sticker object into Discord's editor, so the
 // send is held instead: pick a sticker, see it, then press Send or Cancel.
 // Nothing goes to the channel until you press Send.
+//
+// RiftCord extras: showName, previewSize, closeOnBackdrop and enterConfirms
+// options, and Enter as a second way to confirm the send.
 
 const ID = "riftcord-sticker-confirm";
 
@@ -17,6 +20,8 @@ module.exports = {
     start(ctx) {
         let close = null;
 
+        const previewSize = Math.max(64, Math.min(320, Math.round(Number(ctx.option("previewSize", 160)) || 160)));
+
         ctx.css(
             ID,
             [
@@ -25,8 +30,9 @@ module.exports = {
                 "#" + ID + " .box{background:#2b2d31;border-radius:10px;padding:16px;",
                 "display:flex;flex-direction:column;gap:12px;align-items:center;",
                 "font:400 14px/1.4 system-ui,sans-serif;color:#dbdee1;min-width:220px}",
-                "#" + ID + " img{width:160px;height:160px;object-fit:contain}",
+                "#" + ID + " img{width:" + previewSize + "px;height:" + previewSize + "px;object-fit:contain}",
                 "#" + ID + " .row{display:flex;gap:8px}",
+                "#" + ID + " .hint{font-size:11px;color:#949ba4}",
                 "#" + ID + " button{border:0;border-radius:4px;padding:8px 14px;cursor:pointer;",
                 "font:500 14px system-ui,sans-serif;color:#fff;background:#4e5058}",
                 "#" + ID + " button.send{background:#5865f2}"
@@ -54,8 +60,13 @@ module.exports = {
             image.src = stickerImage(sticker);
             image.alt = sticker.name || "sticker";
 
+            const showName = ctx.option("showName", true) !== false;
             const label = document.createElement("div");
-            label.textContent = sticker.name ? "Send \"" + sticker.name + "\"?" : "Send this sticker?";
+            label.textContent = showName && sticker.name ? "Send \"" + sticker.name + "\"?" : "Send this sticker?";
+
+            const hint = document.createElement("div");
+            hint.className = "hint";
+            hint.textContent = "Enter = send, Esc = cancel";
 
             const row = document.createElement("div");
             row.className = "row";
@@ -68,7 +79,7 @@ module.exports = {
             cancel.textContent = "Cancel";
 
             row.append(send, cancel);
-            box.append(image, label, row);
+            box.append(image, label, hint, row);
             overlay.appendChild(box);
             (document.body || document.documentElement).appendChild(overlay);
 
@@ -76,6 +87,9 @@ module.exports = {
                 if (event.key === "Escape") {
                     event.preventDefault();
                     stop();
+                } else if (event.key === "Enter" && ctx.option("enterConfirms", true) !== false) {
+                    event.preventDefault();
+                    send.click();
                 }
             };
 
@@ -91,7 +105,8 @@ module.exports = {
             });
             cancel.addEventListener("click", stop);
             overlay.addEventListener("click", event => {
-                if (event.target === overlay) stop();
+                if (event.target !== overlay) return;
+                if (ctx.option("closeOnBackdrop", true) !== false) stop();
             });
             document.addEventListener("keydown", onKey, true);
 

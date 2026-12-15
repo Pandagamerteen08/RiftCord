@@ -9,6 +9,10 @@
 // profile. So a right click on the account panel (or a left click, when
 // "prioritizeServerProfile" is on) opens that member row, and Discord draws its
 // own popout. If the member list is closed, one log line says so.
+//
+// RiftCord extras: middle click opens the same server profile
+// (`openOnMiddleClick`, off by default), and a new `rightClickOpensProfile`
+// option (on by default) can turn the right-click path off.
 
 const ACCOUNT_PANEL =
     '[class*="panels_"] [class*="avatarWrapper"], [class*="accountProfile"], [class*="accountPanel"]';
@@ -27,6 +31,8 @@ module.exports = {
         const listening = [];
 
         const prioritize = () => !!ctx.option("prioritizeServerProfile", false);
+        const middle = () => !!ctx.option("openOnMiddleClick", false);
+        const rightClick = () => ctx.option("rightClickOpensProfile", true) !== false;
 
         function myId() {
             try {
@@ -87,7 +93,8 @@ module.exports = {
             node.__riftcordAccountPanel = true;
 
             const onContext = event => {
-                // Right click: always the server profile, as Vencord's menu item.
+                if (!rightClick()) return;
+                // Right click: the server profile, as Vencord's menu item.
                 event.preventDefault();
                 event.stopPropagation();
                 openServerProfile();
@@ -100,9 +107,22 @@ module.exports = {
                 event.stopPropagation();
             };
 
+            const onMiddle = event => {
+                if (!middle()) return;
+                if (event.button !== 1) return;
+                if (!openServerProfile()) return;
+                event.preventDefault();
+                event.stopPropagation();
+            };
+
             node.addEventListener("contextmenu", onContext, true);
             node.addEventListener("click", onClick, true);
-            listening.push([node, "contextmenu", onContext], [node, "click", onClick]);
+            node.addEventListener("auxclick", onMiddle, true);
+            listening.push(
+                [node, "contextmenu", onContext],
+                [node, "click", onClick],
+                [node, "auxclick", onMiddle]
+            );
         }
 
         const observer = new MutationObserver(() => {
@@ -133,7 +153,7 @@ module.exports = {
                 } catch {
                     // The node may already be gone.
                 }
-                if (node.__riftcordAccountPanel && !node.isConnected) delete node.__riftcordAccountPanel;
+                delete node.__riftcordAccountPanel;
             }
             listening.length = 0;
             ctx.log("accountPanelServerProfile off");

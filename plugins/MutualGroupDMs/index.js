@@ -6,6 +6,10 @@
  * Discord's components, so it adds a small block at the end of an open profile
  * popout instead. The list is the same: the group chats you share with that
  * person, newest first, and one click opens the chat.
+ *
+ * RiftCord extras: `maxGroups` caps the list, `showMemberCount` trims the row
+ * text, `hideWhenEmpty` keeps the block off a profile with no shared groups,
+ * and Shift+click on a row copies the group's channel link.
  */
 
 const POPOUTS = '[class*="userPopout"],[class*="profilePanel"],[class*="userProfileModal"]';
@@ -21,6 +25,26 @@ module.exports = {
         const users = () => ctx.webpack.findByProps("getCurrentUser", "getUser");
         const selection = () => ctx.webpack.findByProps("selectPrivateChannel");
         const relationships = () => ctx.webpack.findByProps("getNickname", "isBlocked");
+
+        const num = (key, fallback) => {
+            const value = Number(ctx.option(key, fallback));
+            return Number.isFinite(value) ? value : fallback;
+        };
+
+        function copyLink(groupId) {
+            const link = `https://discord.com/channels/@me/${groupId}`;
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard
+                        .writeText(link)
+                        .catch(() => ctx.log("mutualGroupDMs: clipboard refused, link is", link));
+                } else {
+                    ctx.log("mutualGroupDMs: no clipboard, link is", link);
+                }
+            } catch (error) {
+                ctx.log("mutualGroupDMs: copy failed:", String(error));
+            }
+        }
 
         function currentUser() {
             try {
@@ -81,6 +105,12 @@ module.exports = {
 
         function build(userId) {
             const groups = sharedGroups(userId);
+            const limit = Math.max(0, Math.floor(num("maxGroups", 0)));
+            const shown = limit > 0 ? groups.slice(0, limit) : groups;
+            const hidden = groups.length - shown.length;
+
+            if (groups.length === 0 && !!ctx.option("hideWhenEmpty", false)) return null;
+
             const box = document.createElement("div");
             box.className = "riftcord-mgdms";
 
@@ -91,12 +121,19 @@ module.exports = {
                 : "No mutual group chats";
             box.appendChild(title);
 
-            for (const group of groups) {
+            for (const group of shown) {
                 const row = document.createElement("div");
                 row.className = "riftcord-mgdms-row";
-                row.title = "Open this group chat";
-                row.textContent = `${nameOfGroup(group)} - ${(group.recipients || []).length + 1} members`;
-                row.addEventListener("click", () => {
+                row.title = "Click to open, Shift+click to copy the link";
+                const members = (group.recipients || []).length + 1;
+                row.textContent = !!ctx.option("showMemberCount", true)
+                    ? `${nameOfGroup(group)} - ${members} members`
+                    : nameOfGroup(group);
+                row.addEventListener("click", event => {
+                    if (event.shiftKey) {
+                        copyLink(group.id);
+                        return;
+                    }
                     try {
                         const select = selection();
                         if (!select) return ctx.log("mutualGroupDMs: Discord channel selector not found");
@@ -106,6 +143,13 @@ module.exports = {
                     }
                 });
                 box.appendChild(row);
+            }
+
+            if (hidden > 0) {
+                const more = document.createElement("div");
+                more.className = "riftcord-mgdms-more";
+                more.textContent = `+${hidden} more group chats`;
+                box.appendChild(more);
             }
             return box;
         }
@@ -120,7 +164,7 @@ module.exports = {
 
             popout.dataset.riftcordMgdm = "done";
             const box = build(userId);
-            popout.appendChild(box);
+            if (box) popout.appendChild(box);
         }
 
         function scan(root) {
@@ -139,7 +183,8 @@ module.exports = {
                 ".riftcord-mgdms-row{font-size:13px;line-height:18px;color:var(--text-normal);",
                 "padding:4px 6px;border-radius:4px;cursor:pointer;overflow:hidden;",
                 "white-space:nowrap;text-overflow:ellipsis}",
-                ".riftcord-mgdms-row:hover{background:var(--background-modifier-hover)}"
+                ".riftcord-mgdms-row:hover{background:var(--background-modifier-hover)}",
+                ".riftcord-mgdms-more{font-size:11px;color:var(--text-muted);padding:2px 6px}"
             ].join("")
         );
 

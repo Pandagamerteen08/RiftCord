@@ -3,6 +3,9 @@
 // Shows a small bar icon on a message when it came from the gateway late.
 // The delay is the message id's snowflake time minus the nonce's, the same sum
 // Vencord does.
+//
+// RiftCord extras: options ignoreBots, titlePrefix and highlightColor, and a
+// click on a badge copies its delay text to the clipboard.
 
 const ROW = 'li[id^="chat-messages-"]';
 const EPHEMERAL = 64;
@@ -62,7 +65,7 @@ module.exports = {
             "messageLatency",
             [
                 ".riftcord-latency{display:inline-flex;align-items:center;margin-right:6px;",
-                "vertical-align:-1px;opacity:.85;cursor:default}",
+                "vertical-align:-1px;opacity:.85;cursor:pointer}",
                 ".riftcord-latency:hover{opacity:1}"
             ].join("")
         );
@@ -72,9 +75,10 @@ module.exports = {
             const showMillis = !!ctx.option("showMillis", false);
             const detectKotlin = !!ctx.option("detectDiscordKotlin", true);
             const ignoreSelf = !!ctx.option("ignoreSelf", false);
+            const ignoreBots = !!ctx.option("ignoreBots", true);
 
             if (!message || !message.nonce) return null;
-            if (message.author && message.author.bot) return null;
+            if (ignoreBots && message.author && message.author.bot) return null;
             if ((message.flags & EPHEMERAL) === EPHEMERAL) return null;
             if (ignoreSelf && users && message.author && message.author.id === currentUserId()) return null;
 
@@ -138,17 +142,37 @@ module.exports = {
             const info = badgeInfo(message);
             if (!info) return;
 
+            const prefix = String(ctx.option("titlePrefix", "") || "");
+            const title = prefix ? prefix + info.text : info.text;
+            const customColor = String(ctx.option("highlightColor", "") || "").trim();
+            const fill = customColor ? "currentColor" : "var(--" + info.fill + ",currentColor)";
+
             const wrap = document.createElement("span");
             wrap.className = "riftcord-latency";
-            wrap.title = info.text;
+            wrap.title = title;
             wrap.setAttribute("role", "img");
-            wrap.setAttribute("aria-label", info.text);
+            wrap.setAttribute("aria-label", title);
+            if (customColor) wrap.style.color = customColor;
             wrap.innerHTML =
                 '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="12" height="12" fill="none">' +
-                '<path fill="var(--' + info.fill + ',currentColor)" d="M4.8 12c0-.44-.29-.8-.64-.8H2.24c-.35 0-.64.36-.64.8v1.6c0 .44.29.8.64.8h1.92c.35 0 .64-.36.64-.8V12Z"/>' +
-                '<path fill="var(--' + info.fill + ',currentColor)" opacity=".75" d="M9.6 7.13c0-.4-.29-.73-.64-.73H7.04c-.35 0-.64.33-.64.73v6.55c0 .4.29.72.64.72h1.92c.35 0 .64-.32.64-.72V7.13Z"/>' +
-                '<path fill="var(--' + info.fill + ',currentColor)" opacity=".5" d="M14.4 2.31c0-.39-.29-.71-.64-.71h-1.92c-.35 0-.64.32-.64.71v11.38c0 .39.29.71.64.71h1.92c.35 0 .64-.32.64-.71V2.31Z"/>' +
+                '<path fill="' + fill + '" d="M4.8 12c0-.44-.29-.8-.64-.8H2.24c-.35 0-.64.36-.64.8v1.6c0 .44.29.8.64.8h1.92c.35 0 .64-.36.64-.8V12Z"/>' +
+                '<path fill="' + fill + '" opacity=".75" d="M9.6 7.13c0-.4-.29-.73-.64-.73H7.04c-.35 0-.64.33-.64.73v6.55c0 .4.29.72.64.72h1.92c.35 0 .64-.32.64-.72V7.13Z"/>' +
+                '<path fill="' + fill + '" opacity=".5" d="M14.4 2.31c0-.39-.29-.71-.64-.71h-1.92c-.35 0-.64.32-.64.71v11.38c0 .39.29.71.64.71h1.92c.35 0 .64-.32.64-.71V2.31Z"/>' +
                 "</svg>";
+
+            // RiftCord extra: click the badge to copy the delay text.
+            wrap.addEventListener("click", () => {
+                let copied = false;
+                try {
+                    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                        navigator.clipboard.writeText(title);
+                        copied = true;
+                    }
+                } catch {
+                    copied = false;
+                }
+                ctx.log(copied ? "messageLatency copied:" : "messageLatency value:", title);
+            });
 
             const header = row.querySelector('[class*="header"]');
             const place = header || row;

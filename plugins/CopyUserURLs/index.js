@@ -7,6 +7,12 @@
  * RiftCord has no way to add a menu item, so this draws one small button next
  * to the mouse on a right-click over a user. It needs no Discord module: the
  * user id comes from the DOM.
+ *
+ * RiftCord additions on top of Vencord:
+ *   - `format`: what the copy writes: a hidden mention `<https://discord.com/users/id>`
+ *     (default), the plain URL, the bare id, or markdown `[id](url)`
+ *   - `showUserIdItem`: add a second row that copies the bare id
+ *   - `menuSeconds`: how long the little menu stays before it hides
  */
 
 const MENU_ID = "riftcord-copy-user-url";
@@ -40,6 +46,22 @@ function userIdFrom(element) {
     if (flagged) return flagged.getAttribute("data-user-id");
 
     return null;
+}
+
+/** Build the clipboard text for one format. */
+function formatUrl(userId, format) {
+    const url = "https://discord.com/users/" + userId;
+    switch (String(format).toLowerCase()) {
+        case "plain":
+        case "url":
+            return url;
+        case "id":
+            return userId;
+        case "markdown":
+            return "[" + userId + "](" + url + ")";
+        default:
+            return "<" + url + ">";
+    }
 }
 
 function copyText(text) {
@@ -77,14 +99,20 @@ module.exports = {
         let menu = null;
         let hideTimer = null;
 
+        // New RiftCord options. Defaults keep the old behaviour.
+        const format = String(ctx.option("format", "mention") || "mention");
+        const showUserIdItem = ctx.option("showUserIdItem", true) !== false;
+        const rawSeconds = Number(ctx.option("menuSeconds", 4));
+        const menuMs = Number.isFinite(rawSeconds) && rawSeconds > 0 ? Math.min(rawSeconds, 30) * 1000 : 4000;
+
         ctx.css(
             "copyUserURLs",
             [
                 "#" + MENU_ID + "{position:fixed;z-index:2147483000;background:#111214;",
                 "border:1px solid #2b2d31;border-radius:6px;box-shadow:0 8px 16px rgba(0,0,0,.4);",
                 "font:500 14px/20px system-ui,sans-serif;color:#dbdee1;cursor:pointer}",
-                "#" + MENU_ID + ":hover{background:#4752c4;color:#fff}",
-                "#" + MENU_ID + " div{padding:8px 12px;white-space:nowrap}"
+                "#" + MENU_ID + " div{padding:8px 12px;white-space:nowrap}",
+                "#" + MENU_ID + " div:hover{background:#4752c4;color:#fff}"
             ].join("")
         );
 
@@ -97,26 +125,32 @@ module.exports = {
             }
         }
 
+        function addItem(label, text) {
+            const item = document.createElement("div");
+            item.textContent = label;
+            item.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                ctx.log(copyText(text) ? "copied " + label.toLowerCase() : "copy failed", text);
+                hide();
+            });
+            menu.appendChild(item);
+        }
+
         function show(x, y, userId) {
             hide();
             menu = document.createElement("div");
             menu.id = MENU_ID;
 
-            const item = document.createElement("div");
-            item.textContent = "Copy User URL";
-            item.addEventListener("click", event => {
-                event.preventDefault();
-                event.stopPropagation();
-                const text = "<https://discord.com/users/" + userId + ">";
-                ctx.log(copyText(text) ? "copied user URL" : "copy failed", text);
-                hide();
-            });
+            addItem("Copy User URL", formatUrl(userId, format));
+            // New behaviour: a second row that copies the bare id.
+            if (showUserIdItem) addItem("Copy User ID", userId);
 
-            menu.appendChild(item);
-            menu.style.left = Math.min(x, window.innerWidth - 180) + "px";
-            menu.style.top = Math.min(y, window.innerHeight - 60) + "px";
+            const height = showUserIdItem ? 92 : 60;
+            menu.style.left = Math.min(x, (window.innerWidth || 1280) - 190) + "px";
+            menu.style.top = Math.min(y, (window.innerHeight || 720) - height) + "px";
             document.body.appendChild(menu);
-            hideTimer = setTimeout(hide, 4000);
+            hideTimer = setTimeout(hide, menuMs);
         }
 
         const onContextMenu = event => {

@@ -1,12 +1,18 @@
 "use strict";
-// Port of Vencord's AnonymiseFileNames (GPL-3.0-or-later). This file is GPL-3.0-or-later.
+// Port of Vencord's AnonymiseFileNames (GPL-3.0-or-later).
 //
 // Vencord patches the upload function in the source and adds a per-file toggle
 // button to the attachment bar.
 //
 // RiftCord patches the uploader module instead: every file that goes through
-// uploadFiles gets a new name before Discord sends it. The per-file button is
-// not possible yet, so the choice comes from the settings only.
+// uploadFiles gets a new name before Discord sends it.
+//
+// Extra over Vencord:
+//   * `datePrefix` puts "YYYYMMDD-" in front of the new name (off by default).
+//   * `keepOriginalInLog` writes the original name to logs/anonymiseFileNames.log
+//     so the user can find a file again after the rename.
+//   * RiftCord.anonymiseFileNames.mapping() lists this session's renames, and
+//     .preview(name) shows what a name would become without sending anything.
 
 const METHODS = { RANDOM: 0, CONSISTENT: 1, TIMESTAMP: 2 };
 const RANDOM_CHARS = "0123456789bdfhjkmnpqrstvwxz";
@@ -29,6 +35,21 @@ module.exports = {
         const length = Math.max(1, Math.min(64, Number(ctx.option("randomisedLength", 7)) || 7));
         const consistent = String(ctx.option("consistent", "image") || "image");
 
+        // New options.
+        const datePrefix = String(ctx.option("datePrefix", "") || "");
+        const keepOriginalInLog = ctx.option("keepOriginalInLog", false) === true;
+
+        const renames = new Map(); // new name -> original name
+        const logFile = ctx.path.join(ctx.dataDir, "logs", "anonymiseFileNames.log");
+
+        function todayPrefix() {
+            if (!datePrefix) return "";
+            const day = datePrefix === "short"
+                ? new Date().toISOString().slice(2, 10).replace(/-/g, "")
+                : new Date().toISOString().slice(0, 10).replace(/-/g, "");
+            return day + "-";
+        }
+
         /** Keep the extension, including a two-part ".tar.gz". */
         function extensionOf(name) {
             const tar = TAR_EXT.exec(name);
@@ -45,19 +66,39 @@ module.exports = {
             return out;
         }
 
+        /** Work out the new name for one original name. No upload is touched. */
+        function newNameFor(original) {
+            const ext = extensionOf(original);
+            let base;
+            if (method === METHODS.CONSISTENT) base = consistent;
+            else if (method === METHODS.TIMESTAMP) base = String(Date.now());
+            else base = randomName();
+            return todayPrefix() + base + ext;
+        }
+
+        function writeLog(original, renamed) {
+            if (!keepOriginalInLog) return;
+            try {
+                ctx.fs.mkdirSync(ctx.path.dirname(logFile), { recursive: true });
+                ctx.fs.appendFileSync(
+                    logFile,
+                    new Date().toISOString() + "\t" + renamed + "\t" + original + "\n"
+                );
+            } catch (error) {
+                ctx.log("anonymiseFileNames: cannot write the log:", String(error));
+            }
+        }
+
         function rename(upload) {
             try {
                 if (!upload || typeof upload.filename !== "string") return;
                 if (upload.__riftcordAnonymised) return;
-                const ext = extensionOf(upload.filename);
-
-                let base;
-                if (method === METHODS.CONSISTENT) base = consistent;
-                else if (method === METHODS.TIMESTAMP) base = String(Date.now());
-                else base = randomName();
-
-                upload.filename = base + ext;
+                const original = upload.filename;
+                const renamed = newNameFor(original);
+                upload.filename = renamed;
                 upload.__riftcordAnonymised = true;
+                renames.set(renamed, original);
+                writeLog(original, renamed);
             } catch (error) {
                 ctx.log("anonymiseFileNames: cannot rename one upload:", String(error));
             }
@@ -72,6 +113,17 @@ module.exports = {
             } catch (error) {
                 ctx.log("anonymiseFileNames: cannot read the upload list:", String(error));
             }
+        }
+
+        // Console helpers for this session. Removed again on stop.
+        try {
+            globalThis.RiftCord = globalThis.RiftCord || {};
+            globalThis.RiftCord.anonymiseFileNames = {
+                mapping: () => Object.fromEntries(renames),
+                preview: name => newNameFor(String(name))
+            };
+        } catch {
+            // The console helper is a nicety, not required.
         }
 
         const stop = ctx.waitFor(
@@ -102,6 +154,14 @@ module.exports = {
             }
         );
 
-        return () => stop();
+        return () => {
+            stop();
+            try {
+                if (globalThis.RiftCord) delete globalThis.RiftCord.anonymiseFileNames;
+            } catch {
+                // Nothing to undo.
+            }
+            renames.clear();
+        };
     }
 };

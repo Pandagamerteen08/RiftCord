@@ -15,6 +15,10 @@
  *      files are not part of this repository.
  * The GIF is written by a small encoder below, with a 6x6x6 colour cube and
  * one transparent index. No dependency is needed.
+ *
+ * RiftCord extras (not in Vencord): `resolution` (64-256), `frames` (4-20),
+ * `speedMs` (20-200) and `fileName` shape the animation and the saved GIF,
+ * and the preview window has a Pause/Play button.
  */
 
 const FRAMES = 10;
@@ -152,7 +156,7 @@ function loadImage(ctx, source) {
     });
 }
 
-function buildFrames(image, resolution) {
+function buildFrames(image, resolution, frameCount) {
     const canvas = document.createElement("canvas");
     canvas.width = resolution;
     canvas.height = resolution;
@@ -160,11 +164,11 @@ function buildFrames(image, resolution) {
     surface.imageSmoothingQuality = "high";
 
     const frames = [];
-    for (let i = 0; i < FRAMES; i++) {
+    for (let i = 0; i < frameCount; i++) {
         surface.clearRect(0, 0, resolution, resolution);
 
         // Vencord's motion: the picture lifts and squashes, then goes back.
-        const step = i < FRAMES / 2 ? i : FRAMES - i;
+        const step = i < frameCount / 2 ? i : frameCount - i;
         const width = 0.8 + step * 0.02;
         const height = 0.8 - step * 0.05;
         const offsetX = (1 - width) * 0.5 + 0.1;
@@ -198,6 +202,16 @@ module.exports = {
         let animation = null;
         let contextHandler = null;
         let clickHandler = null;
+
+        const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+        const resolutionOf = () =>
+            clamp(Math.round(Number(ctx.option("resolution", RESOLUTION)) || RESOLUTION), 64, 256);
+        const framesOf = () => clamp(Math.round(Number(ctx.option("frames", FRAMES)) || FRAMES), 4, 20);
+        const speedOf = () => clamp(Math.round(Number(ctx.option("speedMs", 50)) || 50), 20, 200);
+        const fileNameOf = () => {
+            const raw = String(ctx.option("fileName", "petpet.gif") || "petpet.gif").replace(/[^\w.-]+/g, "_");
+            return /\.gif$/i.test(raw) ? raw : raw + ".gif";
+        };
 
         ctx.css(
             "petpet",
@@ -271,6 +285,9 @@ module.exports = {
             const source = imageElement.currentSrc || imageElement.src;
             if (!source) return;
 
+            const resolution = resolutionOf();
+            const count = framesOf();
+
             let image;
             try {
                 image = await loadImage(ctx, source);
@@ -281,17 +298,17 @@ module.exports = {
 
             let frames;
             try {
-                frames = buildFrames(image, RESOLUTION);
+                frames = buildFrames(image, resolution, count);
             } catch (error) {
                 // A picture from another site can block canvas reads.
                 ctx.log("petpet: this picture cannot be read by the canvas:", String(error));
                 return;
             }
 
-            showOverlay(frames);
+            showOverlay(frames, resolution);
         }
 
-        function showOverlay(frames) {
+        function showOverlay(frames, resolution) {
             hideOverlay();
 
             overlay = document.createElement("div");
@@ -301,13 +318,13 @@ module.exports = {
             card.className = "rc-pp-card";
 
             const canvas = document.createElement("canvas");
-            canvas.width = RESOLUTION;
-            canvas.height = RESOLUTION;
+            canvas.width = resolution;
+            canvas.height = resolution;
             const surface = canvas.getContext("2d");
 
             const paint = index => {
                 const pixels = frames[index];
-                const imageData = surface.createImageData(RESOLUTION, RESOLUTION);
+                const imageData = surface.createImageData(resolution, resolution);
                 for (let i = 0; i < pixels.length; i++) {
                     const value = pixels[i];
                     if (value === 255) continue; // transparent
@@ -324,9 +341,10 @@ module.exports = {
 
             let frame = 0;
             let last = 0;
+            let paused = false;
             const loop = time => {
                 if (!overlay) return;
-                if (time - last > 50) {
+                if (!paused && time - last > speedOf()) {
                     paint(frame);
                     frame = (frame + 1) % frames.length;
                     last = time;
@@ -334,14 +352,22 @@ module.exports = {
                 animation = requestAnimationFrame(loop);
             };
 
+            const pause = document.createElement("button");
+            pause.className = "rc-pp-plain";
+            pause.textContent = "Pause";
+            pause.addEventListener("click", () => {
+                paused = !paused;
+                pause.textContent = paused ? "Play" : "Pause";
+            });
+
             const save = document.createElement("button");
             save.textContent = "Save GIF";
             save.addEventListener("click", () => {
-                const bytes = gifBytes(RESOLUTION, RESOLUTION, frames, DEFAULT_DELAY);
+                const bytes = gifBytes(resolution, resolution, frames, Math.max(DEFAULT_DELAY, speedOf()));
                 const url = URL.createObjectURL(new Blob([bytes], { type: "image/gif" }));
                 const link = document.createElement("a");
                 link.href = url;
-                link.download = "petpet.gif";
+                link.download = fileNameOf();
                 document.body.appendChild(link);
                 link.click();
                 link.remove();
@@ -354,7 +380,7 @@ module.exports = {
             close.textContent = "Close";
             close.addEventListener("click", hideOverlay);
 
-            card.append(canvas, save, close);
+            card.append(canvas, save, pause, close);
             overlay.appendChild(card);
             overlay.addEventListener("click", event => {
                 if (event.target === overlay) hideOverlay();

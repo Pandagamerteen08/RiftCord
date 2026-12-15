@@ -14,9 +14,16 @@
  *
  * It is all local. Discord's servers still decide what an experiment does,
  * and a flag here cannot grant a server-side feature.
+ *
+ * Extra, not in Vencord:
+ *   * `watchMs` - how long to keep looking for the two flags (was fixed at 30 s)
+ *   * `logClaimedFlags` - log each flag as it is claimed
+ *   * `showStatusHelper` - adds RiftCord.experiments.status() in DevTools, which
+ *     lists which flags are claimed and which refused to change
  */
 
 const FLAGS = [];
+const FAILED = [];
 
 module.exports = {
     name: "experiments",
@@ -25,18 +32,34 @@ module.exports = {
     authors: ["Megu", "Vendicated", "Nickyux", "BanTheNons", "Nuckyz", "RiftCord"],
 
     start(ctx) {
+        const watchMs = () => {
+            const value = Number(ctx.option("watchMs", 30_000));
+            if (!Number.isFinite(value)) return 30_000;
+            return Math.min(300_000, Math.max(1_000, value));
+        };
+        const logClaimed = () => !!ctx.option("logClaimedFlags", false);
+        const showHelper = () => !!ctx.option("showStatusHelper", true);
+
+        FLAGS.length = 0;
+        FAILED.length = 0;
+
         function claim(object, key) {
             try {
                 const descriptor = Object.getOwnPropertyDescriptor(object, key);
-                if (!descriptor || !descriptor.configurable) return false;
+                if (!descriptor || !descriptor.configurable) {
+                    FAILED.push(key);
+                    return false;
+                }
                 Object.defineProperty(object, key, {
                     configurable: true,
                     enumerable: true,
                     get: () => (typeof descriptor.value === "function" ? descriptor.value : true)
                 });
                 FLAGS.push({ object, key, descriptor });
+                if (logClaimed()) ctx.log("experiments: claimed", key);
                 return true;
             } catch (error) {
+                FAILED.push(key);
                 ctx.log("experiments: cannot claim", key, String(error));
                 return false;
             }
@@ -64,7 +87,7 @@ module.exports = {
                     ctx.log("experiments: the developer flag is read-only in this build");
                 }
             },
-            { interval: 500, timeout: 30_000 }
+            { interval: 500, timeout: watchMs() }
         );
 
         // The staff check behind experiment details. A function, not a bool.
@@ -84,9 +107,10 @@ module.exports = {
                     key: "isStaff",
                     descriptor: { configurable: true, writable: true, value: original }
                 });
+                if (logClaimed()) ctx.log("experiments: claimed isStaff");
                 ctx.log("experiments: staff check answers true");
             },
-            { interval: 500, timeout: 30_000 }
+            { interval: 500, timeout: watchMs() }
         );
 
         // What Vencord gets from a source rewrite and RiftCord does not:
@@ -94,10 +118,27 @@ module.exports = {
         // id warning card. They stay as they are.
         ctx.log("experiments: link embeds and dev:// links still need a source rewrite, so they stay as they are");
 
+        // Extra: a small DevTools helper that tells you what this plugin changed.
+        const helper = {
+            status() {
+                const claimed = FLAGS.map(flag => flag.key);
+                const failed = FAILED.slice();
+                console.log("[RiftCord] experiments - claimed:", claimed.join(", ") || "none", "| refused:", failed.join(", ") || "none");
+                return { claimed, failed };
+            }
+        };
+        if (showHelper()) {
+            window.RiftCord = window.RiftCord || {};
+            window.RiftCord.experiments = helper;
+        }
+
         return () => {
             stopFlag();
             stopStaff();
             release();
+            if (window.RiftCord && window.RiftCord.experiments === helper) {
+                delete window.RiftCord.experiments;
+            }
         };
     }
 };

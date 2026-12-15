@@ -6,6 +6,10 @@
 // RiftCord cannot rewrite code. It does the part that can be done from the
 // page: it turns the picker's super reaction toggle on for you. The play
 // limit needs Discord's own function, so it is read and logged, not faked.
+//
+// RiftCord extras: pickerDelayMs, retryAttempts and logEachEnable options,
+// RiftCord.superReactionTweaks.stats(), and a retry when the toggle is not
+// drawn yet. Every timer is tracked and cleared on stop.
 
 const PICKER = '[class*="emojiPicker"]';
 const ONE_LINE = 60_000;
@@ -23,6 +27,13 @@ module.exports = {
     start(ctx) {
         let users = null;
         let lastLog = 0;
+        let pickersSeen = 0;
+        let enabledCount = 0;
+        const timers = new Set();
+
+        const delayMs = () => Math.max(0, Math.min(2000, Number(ctx.option("pickerDelayMs", 150)) || 0));
+        const retries = () => Math.max(0, Math.min(5, Math.floor(Number(ctx.option("retryAttempts", 0)) || 0)));
+        const logEach = () => ctx.option("logEachEnable", true) !== false;
 
         const premium = () => {
             try {
@@ -42,12 +53,23 @@ module.exports = {
             ctx.log(message);
         };
 
-        /** Press the picker's super reaction toggle when it is off. */
-        function enableBurst(picker) {
-            if (!ctx.option("superReactByDefault", true)) return;
+        function schedule(fn, ms) {
+            const timer = setTimeout(() => {
+                timers.delete(timer);
+                fn();
+            }, ms);
+            timers.add(timer);
+        }
+
+        /**
+         * Press the picker's super reaction toggle when it is off.
+         * Returns true when the toggle was pressed or was already on.
+         */
+        function enableBurst(picker, attempt) {
+            if (!ctx.option("superReactByDefault", true)) return true;
             if (!premium()) {
                 say("superReactionTweaks: this account has no premium type, so the picker shows no burst toggle");
-                return;
+                return true;
             }
 
             const buttons = picker.querySelectorAll("button, [role=\"button\"], [role=\"switch\"]");
@@ -61,16 +83,22 @@ module.exports = {
 
                 const pressed = button.getAttribute("aria-pressed");
                 const checked = button.getAttribute("aria-checked");
-                if (pressed === "true" || checked === "true") return;
+                if (pressed === "true" || checked === "true") return true;
                 // A toggle with no state is not the one we want.
                 if (pressed === null && checked === null) continue;
 
                 button.click();
-                ctx.log("superReactionTweaks: super reaction turned on");
-                return;
+                enabledCount++;
+                if (logEach()) ctx.log("superReactionTweaks: super reaction turned on");
+                return true;
             }
 
+            if (attempt < retries()) {
+                schedule(() => enableBurst(picker, attempt + 1), delayMs());
+                return false;
+            }
             say("superReactionTweaks: no super reaction toggle found in the picker");
+            return false;
         }
 
         const observer = new MutationObserver(records => {
@@ -80,8 +108,9 @@ module.exports = {
                     const picker =
                         node.matches && node.matches(PICKER) ? node : node.querySelector && node.querySelector(PICKER);
                     if (picker) {
+                        pickersSeen++;
                         // Discord draws the toggle a moment after the picker.
-                        setTimeout(() => enableBurst(picker), 150);
+                        schedule(() => enableBurst(picker, 0), delayMs());
                     }
                 }
             }
@@ -91,6 +120,18 @@ module.exports = {
             childList: true,
             subtree: true
         });
+
+        // A small console helper, removed again on stop.
+        globalThis.RiftCord = globalThis.RiftCord || {};
+        globalThis.RiftCord.superReactionTweaks = {
+            stats: () => ({
+                pickersSeen,
+                enabled: enabledCount,
+                pendingTimers: timers.size,
+                delayMs: delayMs(),
+                retryAttempts: retries()
+            })
+        };
 
         // The play limit is a check inside Discord's own burst reaction code.
         const unlimited = !!ctx.option("unlimitedSuperReactionPlaying", false);
@@ -103,6 +144,11 @@ module.exports = {
 
         return () => {
             observer.disconnect();
+            for (const timer of timers) clearTimeout(timer);
+            timers.clear();
+            if (globalThis.RiftCord && globalThis.RiftCord.superReactionTweaks) {
+                delete globalThis.RiftCord.superReactionTweaks;
+            }
         };
     }
 };

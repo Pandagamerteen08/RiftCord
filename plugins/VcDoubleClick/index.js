@@ -9,6 +9,9 @@
  *
  * The invite auto-join part of Vencord is not ported: that flag lives inside
  * Discord's invite handler, which cannot be reached from the page.
+ *
+ * RiftCord extras: the double-click window is an option, Shift or Alt can
+ * still join at once, and a short hint names the rule the first click hits.
  */
 
 const VOICE = 2;
@@ -23,10 +26,41 @@ module.exports = {
     aliases: ["voiceChatDoubleClick"],
 
     start(ctx) {
+        const doubleClickMs = clamp(Number(ctx.option("doubleClickMs", DOUBLE_CLICK_MS)), 150, 1500);
+        const shiftJoinsAtOnce = !!ctx.option("shiftJoinsAtOnce", false);
+        const showHint = !!ctx.option("showHint", false);
+        const hintMs = clamp(Number(ctx.option("hintMs", 1200)), 300, 5000);
+
         let channels = null;
         let selected = null;
         // channel id -> time of the last blocked click
         const lastBlocked = new Map();
+        const timers = new Set();
+        let hint = null;
+
+        function clamp(value, min, max) {
+            if (!Number.isFinite(value)) return min;
+            return Math.min(max, Math.max(min, value));
+        }
+
+        function closeHint() {
+            if (!hint) return;
+            hint.remove();
+            hint = null;
+        }
+
+        function say(text) {
+            closeHint();
+            hint = document.createElement("div");
+            hint.className = "riftcord-vcdoubleclick-hint";
+            hint.textContent = text;
+            document.body.appendChild(hint);
+            const id = setTimeout(() => {
+                timers.delete(id);
+                closeHint();
+            }, hintMs);
+            timers.add(id);
+        }
 
         const stopWait = ctx.waitFor(
             () => ctx.webpack.findByProps("getChannel", "getChannels"),
@@ -75,6 +109,12 @@ module.exports = {
             // A click inside the channel you are already in is a normal click.
             if (inThisVoiceChannel(id)) return;
 
+            // Shift or Alt joins at once when the option is on.
+            if (shiftJoinsAtOnce && (event.shiftKey || event.altKey)) {
+                lastBlocked.delete(id);
+                return;
+            }
+
             // The second click of a double click arrives as detail 2.
             if (event.detail >= 2) {
                 lastBlocked.delete(id);
@@ -84,7 +124,7 @@ module.exports = {
             // Some builds report every click as detail 1, so keep a short window.
             const previous = lastBlocked.get(id);
             const now = Date.now();
-            if (previous && now - previous < DOUBLE_CLICK_MS) {
+            if (previous && now - previous < doubleClickMs) {
                 lastBlocked.delete(id);
                 for (const other of lastBlocked.keys()) {
                     if (other !== id) lastBlocked.delete(other);
@@ -92,11 +132,22 @@ module.exports = {
                 return;
             }
             lastBlocked.set(id, now);
+            if (showHint && !previous) say("Double click to join");
 
             event.preventDefault();
             event.stopPropagation();
             if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
         };
+
+        ctx.css(
+            "vcDoubleClick",
+            [
+                ".riftcord-vcdoubleclick-hint{position:fixed;left:50%;bottom:18px;",
+                "transform:translateX(-50%);z-index:2147483000;background:#1b1c20;",
+                "color:#dbdee1;border:1px solid #2b2d31;border-radius:6px;",
+                "padding:6px 10px;font:12px/1.4 system-ui,sans-serif;pointer-events:none}"
+            ].join("")
+        );
 
         document.addEventListener("click", onClick, true);
         if (!channels) ctx.log("vcDoubleClick: waiting for Discord's channel store");
@@ -105,6 +156,10 @@ module.exports = {
             stopWait();
             document.removeEventListener("click", onClick, true);
             lastBlocked.clear();
+            for (const id of timers) clearTimeout(id);
+            timers.clear();
+            closeHint();
+            ctx.removeCss("vcDoubleClick");
         };
     }
 };

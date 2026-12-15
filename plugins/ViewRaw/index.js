@@ -10,6 +10,10 @@
  * a click (or a right click, per the option) on the message body shows the
  * same JSON in a RiftCord panel, with copy buttons. Clicks on links, pictures
  * and buttons are left alone.
+ *
+ * RiftCord extras: a keyboard shortcut opens the raw data for the message
+ * under the pointer, the panel height is an option, and the data can be
+ * copied as soon as the panel opens.
  */
 
 const INTERACTIVE = "a, button, img, video, audio, input, textarea, [role=\"button\"], [contenteditable]";
@@ -53,10 +57,35 @@ module.exports = {
         const clickMethod = String(ctx.option("clickMethod", "Left"));
         const sort = !!ctx.option("sortKeys", true);
         const strip = !!ctx.option("stripSensitiveData", true);
+        const maxHeightPct = clamp(Number(ctx.option("maxHeightPct", 82)), 40, 95);
+        const copyOnOpen = !!ctx.option("copyOnOpen", false);
+        const shortcut = String(ctx.option("shortcut", "") || "");
 
         let panel = null;
         let messageStore = null;
         let cancelWait = null;
+        let hovered = null;
+
+        function clamp(value, min, max) {
+            if (!Number.isFinite(value)) return min;
+            return Math.min(max, Math.max(min, value));
+        }
+
+        function matchesShortcut(event, combo) {
+            const parts = String(combo || "")
+                .toLowerCase()
+                .split("+")
+                .map(part => part.trim())
+                .filter(Boolean);
+            if (parts.length === 0) return false;
+            const key = parts[parts.length - 1];
+            const needsCtrl = parts.includes("ctrl") || parts.includes("control");
+            const needsShift = parts.includes("shift");
+            const needsAlt = parts.includes("alt");
+            const ctrl = event.ctrlKey || event.metaKey;
+            if (ctrl !== needsCtrl || !!event.shiftKey !== needsShift || !!event.altKey !== needsAlt) return false;
+            return String(event.key || "").toLowerCase() === key;
+        }
 
         function close() {
             if (!panel) return;
@@ -128,6 +157,7 @@ module.exports = {
                 if (event.target === panel) close();
             });
             document.body.appendChild(panel);
+            if (copyOnOpen) copy(ctx, data);
         }
 
         function rowOf(target) {
@@ -170,8 +200,18 @@ module.exports = {
             }
         };
 
+        const onOver = event => {
+            hovered = event.target;
+        };
+
         const onKey = event => {
-            if (event.key === "Escape") close();
+            if (event.key === "Escape") {
+                close();
+                return;
+            }
+            if (shortcut && hovered && matchesShortcut(event, shortcut) && openFor(hovered)) {
+                event.preventDefault();
+            }
         };
 
         ctx.css(
@@ -179,7 +219,7 @@ module.exports = {
             [
                 ".riftcord-viewraw-backdrop{position:fixed;inset:0;z-index:2147483100;",
                 "background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center}",
-                ".riftcord-viewraw-card{width:min(900px,88vw);max-height:82vh;display:flex;",
+                ".riftcord-viewraw-card{width:min(900px,88vw);max-height:" + maxHeightPct + "vh;display:flex;",
                 "flex-direction:column;gap:10px;background:#2b2d31;color:#dbdee1;border-radius:10px;",
                 "padding:16px;font:13px/1.45 system-ui,sans-serif;box-shadow:0 10px 40px rgba(0,0,0,.5)}",
                 ".riftcord-viewraw-title{font-size:16px;font-weight:600}",
@@ -196,6 +236,7 @@ module.exports = {
             () => ctx.webpack.findByProps("getMessage", "getMessages"),
             store => {
                 messageStore = store;
+                document.addEventListener("mouseover", onOver, true);
                 document.addEventListener("click", onClick, true);
                 document.addEventListener("contextmenu", onContextMenu, true);
                 document.addEventListener("keydown", onKey);
@@ -209,9 +250,11 @@ module.exports = {
 
         return () => {
             if (cancelWait) cancelWait();
+            document.removeEventListener("mouseover", onOver, true);
             document.removeEventListener("click", onClick, true);
             document.removeEventListener("contextmenu", onContextMenu, true);
             document.removeEventListener("keydown", onKey);
+            hovered = null;
             close();
             ctx.removeCss("viewRaw");
         };

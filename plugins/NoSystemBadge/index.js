@@ -9,6 +9,11 @@
 //
 // If the build has no such function, one line goes to the log and Discord stays
 // exactly as it was. The taskbar badge then keeps its normal behaviour.
+//
+// RiftCord extras over Vencord:
+//   - keepOverlayIcon (off): leave the overlay icon alone when the user asks.
+//   - silenceFlashFrame (off): also stop taskbar window flashing when it exists.
+//   - RiftCord.noSystemBadge.stats() shows how many calls were silenced.
 
 const TARGETS = ["setBadge", "setSystemTrayIcon", "setOverlayIcon"];
 
@@ -20,6 +25,11 @@ module.exports = {
 
     start(ctx) {
         const owners = new Set();
+        let silenced = 0;
+        let patched = 0;
+
+        const keepOverlay = () => !!ctx.option("keepOverlayIcon", false);
+        const silenceFlash = () => !!ctx.option("silenceFlashFrame", false);
 
         const looksRight = exports => {
             if (!exports) return false;
@@ -35,15 +45,31 @@ module.exports = {
                 return found.length > 0 ? found : undefined;
             },
             found => {
-                let patched = 0;
                 for (const module of found) {
                     for (const name of TARGETS) {
                         if (typeof module[name] !== "function") continue;
+                        if (name === "setOverlayIcon" && keepOverlay()) continue;
                         try {
-                            ctx.patch(module, name, { instead: () => {} });
+                            ctx.patch(module, name, {
+                                instead: () => {
+                                    silenced++;
+                                }
+                            });
                             patched++;
                         } catch (error) {
                             ctx.log("noSystemBadge: cannot patch", name + ":", String(error));
+                        }
+                    }
+                    if (silenceFlash() && module && typeof module.flashFrame === "function") {
+                        try {
+                            ctx.patch(module, "flashFrame", {
+                                instead: () => {
+                                    silenced++;
+                                }
+                            });
+                            patched++;
+                        } catch (error) {
+                            ctx.log("noSystemBadge: cannot patch flashFrame:", String(error));
                         }
                     }
                 }
@@ -59,6 +85,14 @@ module.exports = {
             }
         );
 
-        return () => stop();
+        // Extra: a console helper that reports what was silenced.
+        const helper = { stats: () => ({ silenced, patched }) };
+        const namespace = (window.RiftCord = window.RiftCord || {});
+        namespace.noSystemBadge = helper;
+
+        return () => {
+            stop();
+            if (namespace.noSystemBadge === helper) delete namespace.noSystemBadge;
+        };
     }
 };

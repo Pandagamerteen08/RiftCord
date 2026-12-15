@@ -7,6 +7,12 @@
 // keys are Vencord's, so an imported settings.json keeps working:
 //   customEngineName, customEngineURL, replacementEngine
 // A plugin never opens a page on its own; the user presses an item.
+//
+// RiftCord extras that Vencord does not have:
+//   keepOpen   - keep the panel open after a search (default off)
+//   panelWidth - panel width in pixels, 140 to 420 (default 180)
+//   Shift+click on an item copies its search link to the clipboard instead of
+//   opening the browser.
 
 const ENGINES = {
     Google: "https://www.google.com/search?q=",
@@ -26,9 +32,29 @@ const OFF = "off";
 const CUSTOM = "custom";
 const PANEL_ID = "riftcord-menu-replaceGoogleSearch";
 
+let panelCleanup = null;
+
 function closePanel() {
+    if (panelCleanup) {
+        const cleanup = panelCleanup;
+        panelCleanup = null;
+        cleanup();
+    }
     const old = document.getElementById(PANEL_ID);
     if (old) old.remove();
+}
+
+/** Copy text to the clipboard. Returns false when the browser says no. */
+function copyText(text) {
+    try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text);
+            return true;
+        }
+    } catch {
+        // The caller logs it.
+    }
+    return false;
 }
 
 /** Open a URL in the user's browser, never inside Discord. */
@@ -40,12 +66,13 @@ function openInBrowser(url) {
  * Draw a small panel at the mouse. items: [{ label, url }].
  * The panel closes on a click outside it or on Escape.
  */
-function showPanel(ctx, title, items, x, y) {
+function showPanel(ctx, title, items, x, y, options = {}) {
     closePanel();
 
     const box = document.createElement("div");
     box.id = PANEL_ID;
     box.className = "riftcord-search-panel";
+    box.style.minWidth = (options.width || 180) + "px";
 
     const head = document.createElement("div");
     head.className = "riftcord-search-head";
@@ -57,9 +84,15 @@ function showPanel(ctx, title, items, x, y) {
         row.type = "button";
         row.className = "riftcord-search-item";
         row.textContent = item.label;
-        row.addEventListener("click", () => {
-            openInBrowser(item.url);
-            closePanel();
+        row.addEventListener("click", event => {
+            if (event.shiftKey) {
+                // RiftCord extra: Shift+click copies the link instead of opening it.
+                if (copyText(item.url)) ctx.log("replaceGoogleSearch: copied", item.url);
+                else ctx.log("replaceGoogleSearch: clipboard refused, link is", item.url);
+            } else {
+                openInBrowser(item.url);
+            }
+            if (!options.keepOpen) closePanel();
         });
         box.appendChild(row);
     }
@@ -72,18 +105,17 @@ function showPanel(ctx, title, items, x, y) {
     box.style.top = Math.max(6, Math.min(y, window.innerHeight - rect.height - 6)) + "px";
 
     const away = event => {
-        if (!box.contains(event.target)) {
-            closePanel();
-            document.removeEventListener("mousedown", away, true);
-        }
+        if (!box.contains(event.target)) closePanel();
     };
     const escape = event => {
-        if (event.key === "Escape") {
-            closePanel();
-            document.removeEventListener("keydown", escape, true);
-        }
+        if (event.key === "Escape") closePanel();
+    };
+    panelCleanup = () => {
+        document.removeEventListener("mousedown", away, true);
+        document.removeEventListener("keydown", escape, true);
     };
     setTimeout(() => {
+        if (document.getElementById(PANEL_ID) !== box) return;
         document.addEventListener("mousedown", away, true);
         document.addEventListener("keydown", escape, true);
     }, 0);
@@ -147,7 +179,13 @@ module.exports = {
 
             event.preventDefault();
             event.stopPropagation();
-            showPanel(ctx, choice === OFF ? "Search Text" : "Search", items, event.clientX, event.clientY);
+
+            const width = Math.max(140, Math.min(420, Number(ctx.option("panelWidth", 180)) || 180));
+            const keepOpen = !!ctx.option("keepOpen", false);
+            showPanel(ctx, choice === OFF ? "Search Text" : "Search", items, event.clientX, event.clientY, {
+                width,
+                keepOpen
+            });
         };
 
         document.addEventListener("contextmenu", onContextMenu, true);

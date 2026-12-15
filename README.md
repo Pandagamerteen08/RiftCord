@@ -35,7 +35,13 @@ info", then "Run anyway".
   button in the corner of Discord.
 * Built-in features: Quick CSS, themes, devtools on Stable, no background
   throttling, and Control+Q to quit on Windows.
-* Presets: `minimal`, `vencord` and `full`. One command sets every switch.
+* Presets: `minimal`, `standard` and `full`. One command sets every switch.
+* Plugin options: open "Options" under a plugin in the settings window to
+  change its switches, numbers and text without editing a file.
+* Three plugins written for RiftCord: MessageDrafts, ChannelNotes and
+  QuickSwitcherPlus.
+* An installer window: run `RiftCordInstaller.exe` with no arguments for a
+  dialog with Install, Uninstall and Cancel.
 * Themes: every `.css` file in the themes folder loads and reloads on edit.
   Start from `themes/starter.css`.
 * Lazy plugin start: Discord draws first, then plugins start one idle slot at a

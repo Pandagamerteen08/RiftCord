@@ -10,9 +10,19 @@
  * RiftCord finds the same definition by searching the modules for that pair,
  * then draws the button in the account panel and calls the definition's own
  * getSetting / updateSetting. The icon is Vencord's, including the old style.
+ *
+ * RiftCord extras (not in Vencord): a keyboard shortcut (keyboardShortcut), a
+ * small toast that names the new state (showToast), and a buttonSize option.
  */
 
 const BUTTON_ID = "riftcord-game-activity-toggle";
+const TOAST_ID = "riftcord-game-activity-toast";
+
+function clampSize(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return 32;
+    return Math.min(48, Math.max(20, Math.round(number)));
+}
 
 const GAMEPAD =
     "M3.06 20.4q-1.53 0-2.37-1.065T.06 16.74l1.26-9q.27-1.8 1.605-2.97T6.06 3.6h11.88q1.8 0 " +
@@ -87,6 +97,9 @@ module.exports = {
     start(ctx) {
         const oldIcon = !!ctx.option("oldIcon", false);
         const location = String(ctx.option("location", "PANEL"));
+        const shortcut = String(ctx.option("keyboardShortcut", "") || "").trim();
+        const showToast = !!ctx.option("showToast", true);
+        const buttonSize = clampSize(ctx.option("buttonSize", 32));
 
         if (location !== "PANEL") {
             ctx.log(
@@ -104,10 +117,15 @@ module.exports = {
             "gameActivityToggle",
             [
                 "#" + BUTTON_ID + "{display:flex;align-items:center;justify-content:center;",
-                "width:32px;height:32px;min-width:32px;border-radius:4px;color:var(--interactive-normal);",
+                "width:" + buttonSize + "px;height:" + buttonSize + "px;min-width:" + buttonSize +
+                    "px;border-radius:4px;color:var(--interactive-normal);",
                 "cursor:pointer;pointer-events:auto}",
                 "#" + BUTTON_ID + ":hover{background:var(--background-modifier-hover);color:var(--interactive-hover)}",
                 "#" + BUTTON_ID + '.off{color:var(--status-danger)}',
+                "#" + TOAST_ID + "{position:fixed;right:16px;bottom:16px;z-index:2147483002;padding:8px 12px;",
+                "border-radius:6px;background:var(--background-floating,#111214);color:var(--text-normal,#dbdee1);",
+                "border:1px solid var(--background-modifier-accent,#2b2d31);font:500 13px/18px system-ui,sans-serif;",
+                "box-shadow:0 8px 20px rgba(0,0,0,.45)}",
                 '[class*="panels"] [class*="accountPopoutButtonWrapper"]{min-width:0}'
             ].join("")
         );
@@ -129,11 +147,32 @@ module.exports = {
             button.classList.toggle("off", !on);
         }
 
+        let toast = null;
+        let toastTimer = null;
+
+        function showStateToast(on) {
+            if (!showToast) return;
+            if (toast) toast.remove();
+            if (toastTimer) clearTimeout(toastTimer);
+            toast = document.createElement("div");
+            toast.id = TOAST_ID;
+            toast.textContent = "Game Activity: " + (on ? "On" : "Off");
+            document.body.appendChild(toast);
+            toastTimer = setTimeout(() => {
+                toastTimer = null;
+                if (toast) {
+                    toast.remove();
+                    toast = null;
+                }
+            }, 1600);
+        }
+
         function toggle() {
             const next = !current();
             try {
                 Promise.resolve(definition.updateSetting(next)).then(() => {
                     paint();
+                    showStateToast(next);
                     // Discord redraws the panel after the request, so look again.
                     setTimeout(paint, 400);
                 }, error => ctx.log("gameActivityToggle: update failed:", String(error)));
@@ -141,6 +180,25 @@ module.exports = {
                 ctx.log("gameActivityToggle: update threw:", String(error));
             }
         }
+
+        function matchesShortcut(event) {
+            if (!shortcut) return false;
+            const parts = shortcut.toLowerCase().split("+").map(part => part.trim()).filter(Boolean);
+            const key = parts.find(part => part !== "ctrl" && part !== "control" && part !== "shift" && part !== "alt");
+            if (!key) return false;
+            const needCtrl = parts.includes("ctrl") || parts.includes("control");
+            if (event.ctrlKey !== needCtrl) return false;
+            if (event.shiftKey !== parts.includes("shift")) return false;
+            if (event.altKey !== parts.includes("alt")) return false;
+            return String(event.key || "").toLowerCase() === key;
+        }
+
+        const onKeyDown = event => {
+            if (!definition || !matchesShortcut(event)) return;
+            event.preventDefault();
+            toggle();
+        };
+        document.addEventListener("keydown", onKeyDown, true);
 
         function place() {
             const existing = document.getElementById(BUTTON_ID);
@@ -209,7 +267,11 @@ module.exports = {
         return () => {
             stopLookup();
             observer.disconnect();
+            document.removeEventListener("keydown", onKeyDown, true);
             if (timer) clearTimeout(timer);
+            if (toastTimer) clearTimeout(toastTimer);
+            if (toast) toast.remove();
+            toast = null;
             if (button) button.remove();
             button = null;
             ctx.removeCss("gameActivityToggle");

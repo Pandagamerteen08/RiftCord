@@ -6,6 +6,9 @@
 // username and, for Last.fm, your own API key. This port does the API path
 // only: Vencord's HTML scraping lives in its native helper, and RiftCord has
 // none. Without a key the plugin says so and does nothing.
+//
+// RiftCord extras: options refreshSeconds, statusSuffix and logTrackChanges, and
+// a console helper RiftCord.musicRichPresence.current() / .refresh().
 
 const DISCORD_APP_ID = "1108588077900898414";
 // Snowflakes and tracks do not need the app asset uploader to work, but the
@@ -37,6 +40,8 @@ module.exports = {
         let stopped = false;
         let lastSent = "";
         let warnedNoKey = false;
+        let lastTrackKey = "";
+        let lastActivity = null;
 
         function base() {
             return backend() === "lastfm" ? "https://www.last.fm" : "https://listenbrainz.org";
@@ -201,7 +206,7 @@ module.exports = {
 
             const activity = {
                 application_id: DISCORD_APP_ID,
-                name: statusName(track),
+                name: statusName(track) + String(opt("statusSuffix", "") || ""),
                 details: track.name,
                 state: track.artist,
                 status_display_type:
@@ -241,6 +246,7 @@ module.exports = {
         }
 
         function send(activity) {
+            lastActivity = activity;
             if (!flux) return;
             const json = JSON.stringify(activity);
             if (json === lastSent) return;
@@ -272,10 +278,35 @@ module.exports = {
                 return;
             }
             if (!track) {
+                lastTrackKey = "";
                 send(null);
                 return;
             }
+            const key = (track.artist || "") + " - " + (track.name || "");
+            if (key !== lastTrackKey) {
+                if (opt("logTrackChanges", false)) ctx.log("musicRichPresence track:", key);
+                lastTrackKey = key;
+            }
             send(await buildActivity(track));
+        }
+
+        // RiftCord extra: a small console helper to look at the current track.
+        const helper = {
+            current: () => ({
+                backend: backend(),
+                username: username() || null,
+                track: lastTrackKey || null,
+                activity: lastActivity
+            }),
+            refresh: () => update()
+        };
+        try {
+            if (typeof window !== "undefined") {
+                window.RiftCord = window.RiftCord || {};
+                window.RiftCord.musicRichPresence = helper;
+            }
+        } catch {
+            // The console helper is optional.
         }
 
         const stop = ctx.waitFor(
@@ -288,7 +319,8 @@ module.exports = {
             },
             () => {
                 update();
-                timer = setInterval(update, 16000);
+                const refresh = Math.min(600, Math.max(5, Number(opt("refreshSeconds", 16)) || 16));
+                timer = setInterval(update, refresh * 1000);
                 ctx.log("musicRichPresence ready, backend:", backend());
             },
             {
@@ -302,6 +334,17 @@ module.exports = {
             stop();
             if (timer) clearInterval(timer);
             send(null);
+            try {
+                if (
+                    typeof window !== "undefined" &&
+                    window.RiftCord &&
+                    window.RiftCord.musicRichPresence === helper
+                ) {
+                    delete window.RiftCord.musicRichPresence;
+                }
+            } catch {
+                // Nothing to clean.
+            }
         };
     }
 };

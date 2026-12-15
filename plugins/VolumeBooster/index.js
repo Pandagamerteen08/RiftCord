@@ -11,6 +11,10 @@
  *
  * Note: the extra gain-node path Vencord uses for the browser build (vesktop,
  * web) is not needed on Electron and is not ported.
+ *
+ * RiftCord extras: `maxCap` (hard cap in percent, 0 = none), and
+ * `doubleClickReset` with `resetValue` (double-click a boosted slider to set it
+ * back to that value, 100 by default).
  */
 
 const STYLE = "riftcord-volumeBooster";
@@ -31,6 +35,14 @@ module.exports = {
             return Number.isFinite(value) && value > 1 ? value : 1;
         };
 
+        /** The highest value a slider may take, after the hard cap. */
+        const topValue = () => {
+            let top = Math.round(200 * multiplier());
+            const cap = Number(ctx.option("maxCap", 0));
+            if (Number.isFinite(cap) && cap > 0) top = Math.min(top, Math.round(cap));
+            return Math.max(100, top);
+        };
+
         const looksLikeVolume = input => {
             if (input.getAttribute("aria-label") && /volume/i.test(input.getAttribute("aria-label"))) {
                 return true;
@@ -49,7 +61,7 @@ module.exports = {
         };
 
         const apply = () => {
-            const top = Math.round(200 * multiplier());
+            const top = topValue();
             for (const input of document.querySelectorAll('input[type="range"]')) {
                 const current = Number(input.max);
                 if (!touched.has(input)) {
@@ -74,6 +86,24 @@ module.exports = {
             touched.clear();
         };
 
+        // RiftCord extra: double-click a boosted slider to reset it.
+        const onDoubleClick = event => {
+            if (!ctx.option("doubleClickReset", true)) return;
+            const target = event.target;
+            if (!target || target.tagName !== "INPUT" || target.type !== "range") return;
+            if (!target.hasAttribute(MARK)) return;
+            const wanted = Number(ctx.option("resetValue", 100));
+            const value = Number.isFinite(wanted) ? wanted : 100;
+            const max = Number(target.max) || 200;
+            target.value = String(Math.min(max, Math.max(Number(target.min) || 0, value)));
+            target.dispatchEvent(new Event("input", { bubbles: true }));
+            target.dispatchEvent(new Event("change", { bubbles: true }));
+            event.preventDefault();
+            event.stopPropagation();
+            ctx.log("volumeBooster: slider reset to", target.value);
+        };
+        document.addEventListener("dblclick", onDoubleClick, true);
+
         // A style hook, so a raised slider is easy to spot in devtools.
         ctx.css(STYLE, "input[" + MARK + "]{}\n");
 
@@ -82,6 +112,7 @@ module.exports = {
 
         return () => {
             clearInterval(scan);
+            document.removeEventListener("dblclick", onDoubleClick, true);
             restore();
             ctx.removeCss(STYLE);
         };

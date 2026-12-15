@@ -11,6 +11,10 @@
  *   2. It draws a small "Implicit relationships" box at the top of the friends
  *      page, with a click to open the DM.
  *
+ * RiftCord extras: `maxShown` caps the list, `showAvatars` puts an avatar next
+ * to each name, `refreshSeconds` sets the refresh time, and the box has a
+ * filter field to find a name in the list.
+ *
  * Nothing is sent to Discord. The list comes from the affinity store that
  * Discord already has on this computer.
  */
@@ -25,7 +29,12 @@ module.exports = {
 
     start(ctx) {
         const sortByAffinity = !!ctx.option("sortByAffinity", true);
+        const maxShown = Math.max(1, Number(ctx.option("maxShown", 25)) || 25);
+        const showAvatars = !!ctx.option("showAvatars", false);
+        const refreshSeconds = Math.max(5, Number(ctx.option("refreshSeconds", 60)) || 60);
 
+        let filter = "";
+        let lastList = [];
         let relationships = null;
         let affinities = null;
         let users = null;
@@ -125,6 +134,104 @@ module.exports = {
             ctx.log("implicitRelationships: cannot open a DM for", userId);
         }
 
+        function avatarFor(userId) {
+            try {
+                const user = users && users.getUser(userId);
+                if (!user) return null;
+                if (user.avatar) {
+                    return "https://cdn.discordapp.com/avatars/" + userId + "/" + user.avatar + ".png?size=32";
+                }
+                try {
+                    const index = Number((BigInt(userId) >> 22n) % 6n);
+                    return "https://cdn.discordapp.com/embed/avatars/" + index + ".png";
+                } catch {
+                    return null;
+                }
+            } catch {
+                return null;
+            }
+        }
+
+        function drawRows() {
+            const panel = document.getElementById(PANEL_ID);
+            if (!panel) return;
+            const box = panel.querySelector(".riftcord-implicit-list");
+            if (!box) return;
+            box.textContent = "";
+
+            const list = lastList;
+            const shown = filter
+                ? list.filter(entry => userName(entry.otherUserId).toLowerCase().includes(filter))
+                : list;
+
+            const title = panel.querySelector(".riftcord-implicit-title");
+            if (title) {
+                title.textContent = filter
+                    ? "Implicit relationships (" + shown.length + " of " + list.length + ")"
+                    : "Implicit relationships (" + list.length + ")";
+            }
+
+            for (const entry of shown.slice(0, maxShown)) {
+                const row = document.createElement("div");
+                row.className = "riftcord-implicit-row";
+                if (showAvatars) {
+                    const url = avatarFor(entry.otherUserId);
+                    if (url) {
+                        const picture = document.createElement("img");
+                        picture.className = "riftcord-implicit-avatar";
+                        picture.src = url;
+                        picture.alt = "";
+                        picture.width = 20;
+                        picture.height = 20;
+                        row.appendChild(picture);
+                    }
+                }
+                const name = document.createElement("span");
+                name.textContent = userName(entry.otherUserId);
+                row.appendChild(name);
+                row.title = "Open DM with " + userName(entry.otherUserId);
+                row.addEventListener("click", () => openDm(entry.otherUserId));
+                box.appendChild(row);
+            }
+
+            if (shown.length > maxShown) {
+                const more = document.createElement("div");
+                more.className = "riftcord-implicit-row";
+                more.textContent = "+" + (shown.length - maxShown) + " more";
+                box.appendChild(more);
+            }
+        }
+
+        function ensurePanel(column) {
+            let panel = document.getElementById(PANEL_ID);
+            if (panel) return panel;
+
+            panel = document.createElement("div");
+            panel.id = PANEL_ID;
+
+            const title = document.createElement("div");
+            title.className = "riftcord-implicit-title";
+            panel.appendChild(title);
+
+            const input = document.createElement("input");
+            input.type = "text";
+            input.className = "riftcord-implicit-filter";
+            input.placeholder = "Filter by name";
+            input.setAttribute("aria-label", "Filter implicit relationships");
+            input.addEventListener("input", () => {
+                filter = input.value.trim().toLowerCase();
+                drawRows();
+            });
+            panel.appendChild(input);
+
+            const box = document.createElement("div");
+            box.className = "riftcord-implicit-list";
+            panel.appendChild(box);
+
+            column.prepend(panel);
+            return panel;
+        }
+
         function render() {
             const column =
                 document.querySelector('[class*="peopleColumn"]') ||
@@ -132,39 +239,15 @@ module.exports = {
             if (!column) return;
 
             const list = collect();
-            let panel = document.getElementById(PANEL_ID);
+            lastList = list;
+            const panel = document.getElementById(PANEL_ID);
             if (!list.length) {
                 if (panel) panel.remove();
                 return;
             }
 
-            if (!panel) {
-                panel = document.createElement("div");
-                panel.id = PANEL_ID;
-                column.prepend(panel);
-            }
-
-            panel.textContent = "";
-            const title = document.createElement("div");
-            title.className = "riftcord-implicit-title";
-            title.textContent = "Implicit relationships (" + list.length + ")";
-            panel.appendChild(title);
-
-            for (const entry of list.slice(0, 25)) {
-                const row = document.createElement("div");
-                row.className = "riftcord-implicit-row";
-                row.textContent = userName(entry.otherUserId);
-                row.title = "Open DM with " + userName(entry.otherUserId);
-                row.addEventListener("click", () => openDm(entry.otherUserId));
-                panel.appendChild(row);
-            }
-
-            if (list.length > 25) {
-                const more = document.createElement("div");
-                more.className = "riftcord-implicit-row";
-                more.textContent = "+" + (list.length - 25) + " more";
-                panel.appendChild(more);
-            }
+            ensurePanel(column);
+            drawRows();
         }
 
         function refresh() {
@@ -177,13 +260,17 @@ module.exports = {
                 "#" + PANEL_ID + "{margin:12px 0;padding:8px;border:1px solid var(--background-modifier-accent);",
                 "border-radius:8px;font-size:13px}",
                 ".riftcord-implicit-title{font-weight:600;margin-bottom:6px;color:var(--header-primary)}",
-                ".riftcord-implicit-row{padding:3px 6px;border-radius:4px;cursor:pointer;",
-                "color:var(--text-normal);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
-                ".riftcord-implicit-row:hover{background:var(--background-modifier-hover)}"
+                ".riftcord-implicit-row{display:flex;align-items:center;gap:6px;padding:3px 6px;border-radius:4px;",
+                "cursor:pointer;color:var(--text-normal);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+                ".riftcord-implicit-row:hover{background:var(--background-modifier-hover)}",
+                ".riftcord-implicit-avatar{width:20px;height:20px;border-radius:50%;flex:0 0 auto}",
+                "#" + PANEL_ID + " .riftcord-implicit-filter{width:100%;margin:4px 0 6px;padding:4px 6px;",
+                "border-radius:4px;border:1px solid var(--background-modifier-accent);",
+                "background:var(--background-secondary);color:var(--text-normal);font-size:12px}"
             ].join("")
         );
 
-        timer = setInterval(refresh, 60_000);
+        timer = setInterval(refresh, refreshSeconds * 1000);
 
         // The friends page is built after the plugin starts, so look again when
         // the page changes.

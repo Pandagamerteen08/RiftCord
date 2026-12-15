@@ -8,6 +8,11 @@
 // all: that view needs the moderator permission on the server, so a client
 // change cannot produce it. Two of the three are drawn locally instead, from
 // Discord's own stores, and the third says so in the log.
+//
+// RiftCord extras: `timeoutStyle` ("compact" tag or "full" sentence),
+// `dimTimedOutMessages` dims the text of a timed-out author, `pausedBadgeChar`
+// sets the paused badge letter, and `copyTimeoutOnClick` is the new behaviour:
+// click a timeout tag to copy "name is timed out until <time>".
 
 const STYLE_ID = "showHiddenThings";
 const ROW = 'li[id^="chat-messages-"]';
@@ -23,6 +28,11 @@ module.exports = {
         const showTimeouts = !!ctx.option("showTimeouts", true);
         const showInvitesPaused = !!ctx.option("showInvitesPaused", true);
         const showModView = !!ctx.option("showModView", true);
+        const timeoutStyle = String(ctx.option("timeoutStyle", "compact") || "compact");
+        const dimTimedOutMessages = !!ctx.option("dimTimedOutMessages", false);
+        const copyTimeoutOnClick = ctx.option("copyTimeoutOnClick", true) !== false;
+        const pausedBadgeChar = String(ctx.option("pausedBadgeChar", "!") || "!");
+        const fullStyle = timeoutStyle === "full";
 
         ctx.css(
             STYLE_ID,
@@ -31,6 +41,9 @@ module.exports = {
                 "margin-left:5px;padding:0 4px;border-radius:4px;font-size:11px;font-weight:600;",
                 "line-height:14px;color:#f0b232;background:rgba(240,178,50,.14);",
                 "border:1px solid rgba(240,178,50,.4);vertical-align:middle}",
+                ".riftcord-sht-timeout[data-live=1]{cursor:pointer}",
+                ".riftcord-sht-timeout.is-full{font-weight:500}",
+                `li.riftcord-sht-dim [id^="message-content-"]{opacity:.55}`,
                 ".riftcord-sht-paused{position:absolute;right:-2px;bottom:-2px;width:14px;height:14px;",
                 "border-radius:50%;background:#f0b232;color:#1b1c20;font:700 10px/14px system-ui,sans-serif;",
                 "text-align:center;pointer-events:none;z-index:2}"
@@ -43,6 +56,7 @@ module.exports = {
         let memberStore = null;
         const marked = new Map();
         const paused = new Map();
+        const dimmed = new Set();
 
         // --- Timeouts in chat -------------------------------------------------
 
@@ -75,8 +89,41 @@ module.exports = {
 
             const tag = document.createElement("span");
             tag.className = "riftcord-sht-timeout";
-            tag.textContent = "timeout";
-            tag.title = "Timed out until " + new Date(until).toLocaleString();
+            if (fullStyle) tag.classList.add("is-full");
+            const untilText = new Date(until).toLocaleString();
+            tag.textContent = fullStyle ? "timed out until " + untilText : "timeout";
+            tag.title = "Timed out until " + untilText;
+
+            // New behaviour: click the tag to copy the sentence for the chat.
+            if (copyTimeoutOnClick) {
+                tag.dataset.live = "1";
+                tag.addEventListener("click", event => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    let name = "This user";
+                    try {
+                        const ids = /^chat-messages-(\d+)-(\d+)$/.exec(row.id || "");
+                        const message = ids && messageStore
+                            ? messageStore.getMessage(ids[1], ids[2])
+                            : null;
+                        if (message && message.author) {
+                            name = (message.member && message.member.nick) || message.author.username || name;
+                        }
+                    } catch {
+                        // The name is nice to have, not needed.
+                    }
+                    try {
+                        navigator.clipboard.writeText(name + " is timed out until " + untilText);
+                        ctx.log("showHiddenThings: copied the timeout text");
+                    } catch {
+                        ctx.log("showHiddenThings: cannot copy the timeout text");
+                    }
+                });
+            }
+            if (dimTimedOutMessages) {
+                row.classList.add("riftcord-sht-dim");
+                dimmed.add(row);
+            }
             header.parentElement.appendChild(tag);
             marked.set(row, tag);
         }
@@ -98,7 +145,7 @@ module.exports = {
 
             const badge = document.createElement("span");
             badge.className = "riftcord-sht-paused";
-            badge.textContent = "!";
+            badge.textContent = pausedBadgeChar;
             badge.title = "Invites are paused in this server";
             // The item must be a positioning box for the badge.
             if (getComputedStyle(item).position === "static") item.style.position = "relative";
@@ -183,6 +230,8 @@ module.exports = {
                 item.style.position = "";
             }
             paused.clear();
+            for (const row of dimmed) row.classList.remove("riftcord-sht-dim");
+            dimmed.clear();
             ctx.removeCss(STYLE_ID);
         };
     }

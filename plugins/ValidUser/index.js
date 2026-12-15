@@ -10,6 +10,10 @@
  * unknown mention, takes the user id from the DOM, fetches the user with
  * Discord's REST module, and puts the user into Discord's stores so the next
  * render knows the name.
+ *
+ * RiftCord extras: the queue size, the gap between requests and a short
+ * "Loaded <name>" chip are options. Every timer is tracked, so a stop leaves
+ * no request and no chip behind.
  */
 
 const MAX_QUEUE = 5;
@@ -23,11 +27,48 @@ module.exports = {
     authors: ["Vendicated", "Dolfies", "RiftCord"],
 
     start(ctx) {
+        const maxQueue = clamp(Number(ctx.option("maxQueue", MAX_QUEUE)), 1, 20);
+        const gapMs = clamp(Number(ctx.option("requestGapMs", GAP_MS)), 50, 5000);
+        const logSuccess = !!ctx.option("logSuccess", true);
+        const showToast = !!ctx.option("showToast", false);
+        const toastMs = clamp(Number(ctx.option("toastMs", 2200)), 500, 10000);
+
         const done = new Set();
         const queue = [];
+        const timers = new Set();
         let busy = false;
         let rest = null;
         let dispatcher = null;
+        let toast = null;
+
+        function clamp(value, min, max) {
+            if (!Number.isFinite(value)) return min;
+            return Math.min(max, Math.max(min, value));
+        }
+
+        function later(fn, ms) {
+            const id = setTimeout(() => {
+                timers.delete(id);
+                fn();
+            }, ms);
+            timers.add(id);
+            return id;
+        }
+
+        function closeToast() {
+            if (!toast) return;
+            toast.remove();
+            toast = null;
+        }
+
+        function say(text) {
+            closeToast();
+            toast = document.createElement("div");
+            toast.className = "riftcord-validusertoast";
+            toast.textContent = text;
+            document.body.appendChild(toast);
+            later(closeToast, toastMs);
+        }
 
         const stopWait = ctx.waitFor(
             () => ctx.webpack.findByProps("get", "post", "put"),
@@ -97,12 +138,13 @@ module.exports = {
                 }
 
                 done.add(id);
-                ctx.log("validUser: loaded", user.username || id);
+                if (logSuccess) ctx.log("validUser: loaded", user.username || id);
+                if (showToast) say("Loaded " + (user.username || id));
             } catch (error) {
                 const status = error && error.status;
                 if (status === 429) {
                     const wait = Number((error.body && error.body.retry_after) || 1) * 1000;
-                    setTimeout(() => queue.unshift(() => fetchUser(id)), wait);
+                    later(() => queue.unshift(() => fetchUser(id)), wait);
                 } else {
                     ctx.log("validUser: fetch failed:", String(error));
                 }
@@ -119,7 +161,7 @@ module.exports = {
                 .catch(() => {})
                 .finally(() => {
                     busy = false;
-                    setTimeout(pump, GAP_MS);
+                    later(pump, gapMs);
                 });
         }
 
@@ -134,10 +176,20 @@ module.exports = {
             const id = mentionId(element);
             if (!id || done.has(id)) return;
 
-            if (queue.length >= MAX_QUEUE) return;
+            if (queue.length >= maxQueue) return;
             queue.push(() => fetchUser(id));
             pump();
         };
+
+        ctx.css(
+            "validUser",
+            [
+                ".riftcord-validusertoast{position:fixed;left:50%;bottom:18px;",
+                "transform:translateX(-50%);z-index:2147483000;background:#1b1c20;",
+                "color:#dbdee1;border:1px solid #2b2d31;border-radius:6px;",
+                "padding:6px 10px;font:12px/1.4 system-ui,sans-serif;pointer-events:none}"
+            ].join("")
+        );
 
         document.addEventListener("mouseover", onOver, true);
         if (!rest) ctx.log("validUser: waiting for Discord's REST module");
@@ -146,6 +198,10 @@ module.exports = {
             stopWait();
             document.removeEventListener("mouseover", onOver, true);
             queue.length = 0;
+            for (const id of timers) clearTimeout(id);
+            timers.clear();
+            closeToast();
+            ctx.removeCss("validUser");
         };
     }
 };

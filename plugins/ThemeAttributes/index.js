@@ -12,7 +12,14 @@
  *   data-author-id               on every chat message
  *   data-author-username         on every chat message
  *   data-is-self                 on every chat message ("true" when it is yours)
+ *   data-message-id              on every chat message (extra, not in Vencord)
+ *   data-channel-id              on every chat message (extra, not in Vencord)
  *   --avatar-url-128 ... 4096    on avatar pictures, for theme use
+ *
+ * Extra options (not in Vencord): `avatarSizes` picks which --avatar-url sizes
+ * are set (default all six), and `scanIntervalMs` sets how often the safety
+ * scan runs (default 1000). Extra behaviour: `RiftCord.themeAttributes.rescan()`
+ * and `.count()` in DevTools, both removed when the plugin stops.
  *
  * A theme can use them like this:
  *   [data-author-id="123"] .username { color: red; }
@@ -33,6 +40,18 @@ module.exports = {
         let userStore = null;
         let scanTimer = null;
 
+        // Extra options. Their defaults keep the old behaviour exactly.
+        const chosenSizes = String(ctx.option("avatarSizes", AVATAR_SIZES.join(",")))
+            .split(/[\s,]+/)
+            .map(Number)
+            .filter(size => AVATAR_SIZES.includes(size));
+        const sizes = chosenSizes.length > 0 ? [...new Set(chosenSizes)].sort((a, b) => a - b) : AVATAR_SIZES;
+        const scanEvery = Math.max(250, Math.min(10_000, Number(ctx.option("scanIntervalMs", 1000)) || 1000));
+
+        const root = typeof window !== "undefined" ? window : globalThis;
+        const hadRoot = Object.prototype.hasOwnProperty.call(root, "RiftCord");
+        root.RiftCord = root.RiftCord || {};
+
         // The user store gives us usernames and the current user id.
         ctx.waitFor(
             () => ctx.webpack.findByProps("getCurrentUser", "getUser"),
@@ -45,7 +64,7 @@ module.exports = {
         function avatarStyles(src) {
             if (typeof src !== "string" || src.startsWith("data:")) return null;
             const out = {};
-            for (const size of AVATAR_SIZES) {
+            for (const size of sizes) {
                 out["--avatar-url-" + size] = "url(" + src.replace(/\d+$/, String(size)) + ")";
             }
             return out;
@@ -94,6 +113,16 @@ module.exports = {
                 message.dataset.authorId = authorId;
                 if (user && user.username) message.dataset.authorUsername = user.username;
                 message.dataset.isSelf = String(!!currentUser && currentUser.id === authorId);
+
+                // Extra, not in Vencord: the message and channel ids, so a
+                // theme can target one message. Read from Discord's own id.
+                const ids = /^chat-messages-(\d+)-(\d+)$/.exec(
+                    message.getAttribute("data-list-item-id") || ""
+                );
+                if (ids) {
+                    message.dataset.channelId = ids[1];
+                    message.dataset.messageId = ids[2];
+                }
             }
         }
 
@@ -109,9 +138,15 @@ module.exports = {
             scan(document.body);
         }
 
+        const helper = {
+            rescan: () => scanAll(),
+            count: () => document.querySelectorAll("[data-message-id]").length
+        };
+        root.RiftCord.themeAttributes = helper;
+
         scanAll();
         // Discord renders in steps, so a few passes catch what arrives late.
-        scanTimer = setInterval(scanAll, 1000);
+        scanTimer = setInterval(scanAll, scanEvery);
 
         const observer = new MutationObserver(records => {
             if (stopped) return;
@@ -135,6 +170,10 @@ module.exports = {
             stopped = true;
             observer.disconnect();
             clearInterval(scanTimer);
+            if (root.RiftCord) {
+                if (root.RiftCord.themeAttributes === helper) delete root.RiftCord.themeAttributes;
+                if (!hadRoot && Object.keys(root.RiftCord).length === 0) delete root.RiftCord;
+            }
         };
     }
 };

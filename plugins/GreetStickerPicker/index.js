@@ -8,9 +8,19 @@
  * patch the component, so it listens for a right click on that button, reads
  * the sticker list and the channel/message from the surrounding React props,
  * and then sends through Discord's own message actions.
+ *
+ * RiftCord extras (not in Vencord): a "Random sticker" button that greets with
+ * any welcome sticker (randomButton), and a cap on how many are listed
+ * (maxStickers, 0 = all).
  */
 
 const MODES = ["Greet", "Message"];
+
+function clampCount(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return 0;
+    return Math.min(100, Math.max(0, Math.round(number)));
+}
 
 function fiberOf(node) {
     const key = Object.keys(node).find(
@@ -75,6 +85,9 @@ module.exports = {
 
     start(ctx) {
         let menu = null;
+
+        const randomButton = !!ctx.option("randomButton", true);
+        const maxStickers = clampCount(ctx.option("maxStickers", 0));
 
         ctx.css(
             "greetStickerPicker",
@@ -216,7 +229,20 @@ module.exports = {
                 menu.appendChild(note);
             }
 
-            for (const sticker of found.stickers) {
+            // RiftCord extra: one button that picks any welcome sticker at random.
+            if (randomButton && found.stickers.length > 0) {
+                const random = document.createElement("button");
+                random.type = "button";
+                random.textContent = "Random sticker";
+                random.addEventListener("click", () => {
+                    const pick = found.stickers[Math.floor(Math.random() * found.stickers.length)];
+                    greet(found.channel, found.message, [pick.id], mode);
+                });
+                menu.appendChild(random);
+            }
+
+            const shown = maxStickers > 0 ? found.stickers.slice(0, maxStickers) : found.stickers;
+            for (const sticker of shown) {
                 const button = document.createElement("button");
                 button.type = "button";
                 button.textContent = String(sticker.description).split(" ").slice(0, 3).join(" ");
@@ -224,6 +250,13 @@ module.exports = {
                     greet(found.channel, found.message, [sticker.id], mode);
                 });
                 menu.appendChild(button);
+            }
+
+            if (maxStickers > 0 && found.stickers.length > maxStickers) {
+                const note = document.createElement("div");
+                note.className = "note";
+                note.textContent = "and " + (found.stickers.length - maxStickers) + " more";
+                menu.appendChild(note);
             }
 
             document.body.appendChild(menu);

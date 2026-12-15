@@ -6,6 +6,9 @@
  * Vencord adds its component to the message header by source patch. RiftCord
  * reads the pronouns from Discord's profile store and puts a small span next to
  * the message time instead. Nothing leaves the client.
+ *
+ * Extra options and behaviour (not in Vencord): separator, maxLength,
+ * copyOnClick. Clicking the pronoun span copies the pronouns to the clipboard.
  */
 
 const AUTO_MODERATION_ACTION = 24;
@@ -20,6 +23,23 @@ module.exports = {
         // Same two option keys Vencord uses.
         const lower = String(ctx.option("pronounsFormat", "LOWERCASE")).toUpperCase() !== "CAPITALIZED";
         const showSelf = !!ctx.option("showSelf", true);
+        const separator = String(ctx.option("separator", "•"));
+        const maxLength = Math.max(1, Math.min(200, Number(ctx.option("maxLength", 40)) || 40));
+        const copyOnClick = !!ctx.option("copyOnClick", true);
+
+        function copyText(text) {
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(text).catch(() => {
+                        ctx.log("userMessagesPronouns: copied text is", text);
+                    });
+                    return;
+                }
+            } catch {
+                // Fall through to the log line.
+            }
+            ctx.log("userMessagesPronouns: copy failed, text is", text);
+        }
 
         let stores = null;
         let pending = new Set();
@@ -84,10 +104,19 @@ module.exports = {
             const timestamp = row.querySelector('[class*="timestamp"]');
             if (!timestamp || !timestamp.parentElement) return;
 
+            const shown = pronouns.length > maxLength ? pronouns.slice(0, maxLength - 1) + "…" : pronouns;
+            const text = lower ? shown.toLowerCase() : shown;
+
             const span = document.createElement("span");
             span.className = "riftcord-pronouns";
-            span.textContent = "• " + (lower ? pronouns.toLowerCase() : pronouns);
-            span.title = "Pronouns";
+            span.textContent = (separator ? separator + " " : "") + text;
+            if (copyOnClick) {
+                span.style.cursor = "copy";
+                span.title = "Pronouns. Click to copy.";
+                span.addEventListener("click", () => copyText(text));
+            } else {
+                span.title = "Pronouns";
+            }
             timestamp.insertAdjacentElement("afterend", span);
         }
 

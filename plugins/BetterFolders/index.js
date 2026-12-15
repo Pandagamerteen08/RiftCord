@@ -10,10 +10,17 @@
  *
  *   <html data-riftcord-folders="2">                  number of open folders
  *   <html data-riftcord-folder-sidebar="on|off">      sidebar option state
+ *   <html style="--riftcord-folder-color: #...">      folderColor option
  *
  * Options kept from Vencord: sidebar, sidebarAnim, closeAllFolders,
  * closeAllHomeButton, closeOthers, closeServerFolder, forceOpen, keepIcons,
  * showFolderIcon.
+ *
+ * Extra over Vencord:
+ *   * `folderColor` - a colour a theme can read from --riftcord-folder-color.
+ *   * `rememberClosed` - a folder YOU closed stays closed; forceOpen does not
+ *     reopen it again and again (kept per session).
+ *   * RiftCord.betterFolders.state() and .toggleAll() console helpers.
  */
 
 const TICK_MS = 500;
@@ -28,7 +35,14 @@ module.exports = {
         let stopped = false;
         let stores = null;
         let lastSelected = null;
+        let lastExpanded = [];
 
+        // New option: folder colour for themes. Empty means: do not set it.
+        const folderColor = String(ctx.option("folderColor", "") || "");
+        // New option: obey the folders the user closed by hand.
+        const rememberClosed = ctx.option("rememberClosed", true) !== false;
+
+        const closedByUser = new Set();
         const safe = (fn, fallback) => {
             try {
                 const value = fn();
@@ -37,6 +51,11 @@ module.exports = {
                 return fallback;
             }
         };
+
+        function applyFolderColor() {
+            const root = document.documentElement;
+            if (folderColor) root.style.setProperty("--riftcord-folder-color", folderColor);
+        }
 
         ctx.waitFor(
             () => {
@@ -79,11 +98,21 @@ module.exports = {
             root.dataset.riftcordFolderSidebar = ctx.option("sidebar", true) ? "on" : "off";
         }
 
+        /** A folder that was open last tick and is closed now was closed by hand. */
+        function noteUserCloses(expanded) {
+            if (!rememberClosed) return;
+            for (const id of lastExpanded) {
+                if (!expanded.includes(id)) closedByUser.add(id);
+            }
+            for (const id of expanded) closedByUser.delete(id);
+        }
+
         const tick = () => {
             if (stopped || !stores) return;
 
             const folders = safe(() => stores.sorted.getGuildFolders(), []) || [];
             let expanded = expandedFolders();
+            noteUserCloses(expanded);
             const selected = stores.selected
                 ? safe(() => stores.selected.getSelectedGuildId(), null)
                 : null;
@@ -113,7 +142,11 @@ module.exports = {
                     if (isOpen && ctx.option("closeServerFolder", false)) {
                         toggle(folder.folderId);
                         expanded = expanded.filter(id => id !== folder.folderId);
-                    } else if (!isOpen && ctx.option("forceOpen", false)) {
+                    } else if (
+                        !isOpen &&
+                        ctx.option("forceOpen", false) &&
+                        !(rememberClosed && closedByUser.has(folder.folderId))
+                    ) {
                         toggle(folder.folderId);
                         expanded = expanded.concat(folder.folderId);
                     }
@@ -121,9 +154,39 @@ module.exports = {
             }
 
             lastSelected = selected;
+            lastExpanded = expanded;
             updateAttributes(expanded);
         };
 
+        // New behaviour: console helpers that act on Discord's own folders.
+        function toggleAll() {
+            if (!stores) return { changed: 0 };
+            const all = expandedFolders();
+            const folders = safe(() => stores.sorted.getGuildFolders(), []) || [];
+            let changed = 0;
+            for (const folder of folders) {
+                if (!folder || folder.folderId === undefined || folder.folderId === null) continue;
+                toggle(folder.folderId);
+                changed++;
+            }
+            return { changed, wereOpen: all.length };
+        }
+
+        try {
+            globalThis.RiftCord = globalThis.RiftCord || {};
+            globalThis.RiftCord.betterFolders = {
+                state: () => ({
+                    expanded: expandedFolders(),
+                    closedByUser: Array.from(closedByUser),
+                    remembers: rememberClosed
+                }),
+                toggleAll
+            };
+        } catch {
+            // Console helper only.
+        }
+
+        applyFolderColor();
         const timer = setInterval(tick, TICK_MS);
         tick();
 
@@ -133,6 +196,12 @@ module.exports = {
             // Leave Discord's own folder state alone; only our attributes go.
             delete document.documentElement.dataset.riftcordFolders;
             delete document.documentElement.dataset.riftcordFolderSidebar;
+            document.documentElement.style.removeProperty("--riftcord-folder-color");
+            try {
+                if (globalThis.RiftCord) delete globalThis.RiftCord.betterFolders;
+            } catch {
+                // Nothing to undo.
+            }
         };
     }
 };

@@ -8,6 +8,10 @@
  * trick Vencord uses: a hidden clone of the video goes into the picture-in-
  * picture window, so Discord's own player is not disturbed. When the small
  * window closes, the original video goes on from the same moment.
+ *
+ * RiftCord extras (not in Vencord): `showButton` hides the button when false,
+ * `muted` starts the small window without sound, and a double-click on a video
+ * opens picture in picture without the button at all.
  */
 
 const BUTTON = "riftcord-pip-button";
@@ -27,6 +31,9 @@ module.exports = {
         const seen = new WeakSet();
         const buttons = [];
         const clones = [];
+        const doubleClicks = [];
+        const showButton = !!ctx.option("showButton", true);
+        const startMuted = !!ctx.option("muted", false);
 
         ctx.css(
             "pictureInPicture",
@@ -89,6 +96,7 @@ module.exports = {
 
             const clone = video.cloneNode(true);
             clone.loop = !!ctx2.option("loop", true);
+            clone.muted = startMuted;
             clone.style.display = "none";
             document.body.appendChild(clone);
             clones.push(clone);
@@ -119,26 +127,36 @@ module.exports = {
             if (!parent) return;
             seen.add(video);
 
-            const position = window.getComputedStyle(parent).position;
-            if (position === "static") parent.style.position = "relative";
+            if (showButton) {
+                const position = window.getComputedStyle(parent).position;
+                if (position === "static") parent.style.position = "relative";
 
-            const button = document.createElement("button");
-            button.type = "button";
-            button.className = BUTTON;
-            button.title = "Toggle picture in picture";
-            button.setAttribute("aria-label", "Toggle picture in picture");
-            button.innerHTML =
-                '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">' +
-                '<path fill="currentColor" d="M21 3a1 1 0 0 1 1 1v7h-2V5H4v14h6v2H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h18z' +
-                'm0 10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h8zm-1 2h-6v4h6v-4z"/></svg>';
-            button.addEventListener("click", event => {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.className = BUTTON;
+                button.title = "Toggle picture in picture";
+                button.setAttribute("aria-label", "Toggle picture in picture");
+                button.innerHTML =
+                    '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">' +
+                    '<path fill="currentColor" d="M21 3a1 1 0 0 1 1 1v7h-2V5H4v14h6v2H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h18z' +
+                    'm0 10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h8zm-1 2h-6v4h6v-4z"/></svg>';
+                button.addEventListener("click", event => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    open(ctx, video);
+                });
+
+                parent.appendChild(button);
+                buttons.push(button);
+            }
+
+            // Double-click works even when the button is hidden.
+            const onDoubleClick = event => {
                 event.preventDefault();
-                event.stopPropagation();
                 open(ctx, video);
-            });
-
-            parent.appendChild(button);
-            buttons.push(button);
+            };
+            video.addEventListener("dblclick", onDoubleClick);
+            doubleClicks.push([video, onDoubleClick]);
         }
 
         function scan() {
@@ -163,6 +181,8 @@ module.exports = {
         return () => {
             observer.disconnect();
             if (timer) clearTimeout(timer);
+            for (const [video, handler] of doubleClicks) video.removeEventListener("dblclick", handler);
+            doubleClicks.length = 0;
             for (const button of buttons) button.remove();
             buttons.length = 0;
             for (const clone of clones) {

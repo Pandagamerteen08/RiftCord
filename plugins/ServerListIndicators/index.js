@@ -10,11 +10,19 @@
  * plain element at the top of the server list scroller and refreshes it once a
  * second. Discord re-renders that list on its own, so the element is put back
  * when it goes missing.
+ *
+ * Extras beyond Vencord: separator (text between the counts), refreshMs,
+ * clickToCopy (click the line to copy it), and
+ * RiftCord.serverListIndicators.refresh() / .text().
  */
 
 const FIREND_BIT = 1 << 1; // 2: online friend count
 const SERVER_BIT = 1 << 0; // 1: server count
 const BOTH = FIREND_BIT | SERVER_BIT; // 3
+
+function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+}
 
 module.exports = {
     name: "serverListIndicators",
@@ -30,13 +38,18 @@ module.exports = {
         let timer = null;
         let element = null;
         let lastText = "";
+        const separator = String(ctx.option("separator", " \u00b7 ") || " \u00b7 ");
+        const refreshMs = clamp(Number(ctx.option("refreshMs", 1000)) || 1000, 250, 60000);
+        const clickToCopy = !!ctx.option("clickToCopy", false);
+        const host = typeof window !== "undefined" ? (window.RiftCord = window.RiftCord || {}) : null;
 
         ctx.css(
             CSS_ID,
             `
             #${ELEMENT_ID}{display:block;width:100%;padding:6px 2px 4px;font:600 11px/1.3 system-ui,sans-serif;
                 letter-spacing:.04em;text-transform:uppercase;text-align:center;
-                color:var(--text-default,#dbdee1);user-select:none;pointer-events:none}
+                color:var(--text-default,#dbdee1);user-select:none;
+                ${clickToCopy ? "pointer-events:auto;cursor:pointer" : "pointer-events:none"}}
             #${ELEMENT_ID} .row{opacity:.75}
             `
         );
@@ -113,6 +126,19 @@ module.exports = {
             if (!element) {
                 element = document.createElement("div");
                 element.id = ELEMENT_ID;
+                if (clickToCopy) {
+                    element.title = "Click to copy";
+                    element.addEventListener("click", () => {
+                        try {
+                            if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                                const written = navigator.clipboard.writeText(lastText || text());
+                                if (written && typeof written.catch === "function") written.catch(() => {});
+                            }
+                        } catch (error) {
+                            ctx.log("serverListIndicators: copy failed:", String(error));
+                        }
+                    });
+                }
             }
 
             if (element.parentElement !== scroller) {
@@ -127,7 +153,7 @@ module.exports = {
             if (value & FIREND_BIT) parts.push(onlineFriends() + " online");
             if (value & SERVER_BIT) parts.push(serverCount() + " servers");
             if (!parts.length) parts.push(onlineFriends() + " online");
-            return parts.join(" \u00b7 ");
+            return parts.join(separator);
         }
 
         function tick() {
@@ -145,17 +171,19 @@ module.exports = {
 
         ctx.log("serverListIndicators: waiting for Discord stores");
 
-        ctx.waitFor(
+        const stopWait = ctx.waitFor(
             () => loadStores(),
             found => {
                 stores = found;
                 tick();
-                timer = setInterval(tick, 1000);
+                timer = setInterval(tick, refreshMs);
+                if (host) host.serverListIndicators = { refresh: tick, text: () => lastText };
                 ctx.log("serverListIndicators started");
             }
         );
 
         return () => {
+            stopWait();
             if (timer) {
                 clearInterval(timer);
                 timer = null;
@@ -165,6 +193,7 @@ module.exports = {
                 element = null;
             }
             lastText = "";
+            if (host) delete host.serverListIndicators;
             ctx.removeCss(CSS_ID);
         };
     }

@@ -8,7 +8,7 @@ Every plugin has two names, and both matter.
   `messageLogger`. It is the key in `settings/settings.json`, so an
   imported Vencord file keeps working.
 
-There are 161 plugins. The rule is simple: the folder name is
+There are 164 plugins. The rule is simple: the folder name is
 the id with a capital first letter. The list below is the whole truth, and
 `node tools/sync-docs.js` writes it again from the plugin files.
 
@@ -74,6 +74,7 @@ still works, because the plugin declares the old name as an alias.
 | BiggerStreamPreview | biggerStreamPreview |
 | BlurNsfw | blurNsfw |
 | CallTimer | callTimer |
+| ChannelNotes | channelNotes |
 | CharacterCounter | characterCounter |
 | ClearURLs | clearURLs |
 | ClientTheme | clientTheme |
@@ -125,6 +126,7 @@ still works, because the plugin declares the old name as an alias.
 | MemberCount | memberCount |
 | MentionAvatars | mentionAvatars |
 | MessageClickActions | messageClickActions |
+| MessageDrafts | messageDrafts |
 | MessageLatency | messageLatency |
 | MessageLinkPreview | messageLinkEmbeds |
 | MessageLogger | messageLogger |
@@ -163,6 +165,7 @@ still works, because the plugin declares the old name as an alias.
 | PreviewMessage | previewMessage |
 | QuickMention | quickMention |
 | QuickReply | quickReply |
+| QuickSwitcherPlus | quickSwitcherPlus |
 | ReactErrorDecoder | reactErrorDecoder |
 | ReadAllNotificationsButton | readAllNotificationsButton |
 | RelationshipNotifier | relationshipNotifier |

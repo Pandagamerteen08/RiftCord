@@ -14,6 +14,12 @@
 //   <data folder>/reviewDB/token.txt
 // only if the API asks for one. Without the file the public read endpoints are
 // used, which is all this plugin needs.
+//
+// RiftCord extras that Vencord does not have:
+//   apiBase      - the API address, for a self-hosted copy (default below)
+//   maxReviews   - how many reviews to ask for and show, 1 to 50 (default 10)
+//   cacheMinutes - reuse a fetched list for this many minutes, 0 = off (5)
+//   A "Copy reviews" button copies the shown reviews as plain text.
 
 const API = "https://manti.vendicated.dev/api/reviewdb";
 const PANEL_ID = "riftcord-menu-reviewDB";
@@ -77,6 +83,17 @@ module.exports = {
         const hideBlockedUsers = () => !!ctx.option("hideBlockedUsers", true);
         const notifyReviews = () => !!ctx.option("notifyReviews", true);
 
+        // RiftCord's own options.
+        const apiBase = () =>
+            String(ctx.option("apiBase", "https://manti.vendicated.dev/api/reviewdb") || API)
+                .trim()
+                .replace(/\/+$/, "");
+        const maxReviews = () => Math.max(1, Math.min(50, Number(ctx.option("maxReviews", 10)) || 10));
+        const cacheMinutes = () => Math.max(0, Math.min(240, Number(ctx.option("cacheMinutes", 5)) || 0));
+
+        // type:id -> { at, data }. Cleared on stop.
+        const cache = new Map();
+
         let relationships = null;
 
         const blockedIds = () => {
@@ -110,7 +127,10 @@ module.exports = {
                 ".riftcord-rdb .head{display:flex;justify-content:space-between;gap:8px;color:#fff}",
                 ".riftcord-rdb .meta{color:#949ba4;font-size:11px}",
                 ".riftcord-rdb .body{margin-top:2px;white-space:pre-wrap;word-break:break-word}",
-                ".riftcord-rdb .empty{color:#949ba4}"
+                ".riftcord-rdb .empty{color:#949ba4}",
+                ".riftcord-rdb .copy{margin-top:8px;padding:4px 10px;border-radius:4px;background:#2b2d31;",
+                "border:1px solid #3f4147;color:#dbdee1;font:12px/1.4 system-ui,sans-serif;cursor:pointer}",
+                ".riftcord-rdb .copy:hover{border-color:#5865f2}"
             ].join("")
         );
 
@@ -144,7 +164,7 @@ module.exports = {
         }
 
         async function fetchReviews(id, type) {
-            const params = new URLSearchParams({ limit: "10" });
+            const params = new URLSearchParams({ limit: String(maxReviews()) });
             if (showWarning()) params.append("flags", String(WARNING_FLAG));
 
             const token = readToken(ctx);
@@ -152,22 +172,34 @@ module.exports = {
             if (token) headers.Authorization = token;
 
             const path = type === "server" ? "/servers/" + id + "/reviews" : "/users/" + id + "/reviews";
-            const response = await fetch(API + path + "?" + params.toString(), { headers });
+            const response = await fetch(apiBase() + path + "?" + params.toString(), { headers });
             if (!response.ok) throw new Error("ReviewDB answered " + response.status);
             return response.json();
         }
 
         async function openReviews(id, type, label) {
+            closePanel();
             const title = "ReviewDB: " + label;
             const box = draw(title, message("Loading reviews..."));
 
+            // RiftCord extra: a short cache, so a second right-click does not
+            // ask the API again straight away.
+            const key = type + ":" + id;
+            const ttl = cacheMinutes() * 60_000;
+            const hit = ttl > 0 ? cache.get(key) : null;
+
             let data;
-            try {
-                data = await fetchReviews(id, type);
-            } catch (error) {
-                ctx.log("reviewDB: request failed:", String(error));
-                box.appendChild(message("Could not reach ReviewDB. " + String(error.message || error)));
-                return;
+            if (hit && Date.now() - hit.at < ttl) {
+                data = hit.data;
+            } else {
+                try {
+                    data = await fetchReviews(id, type);
+                    if (ttl > 0) cache.set(key, { at: Date.now(), data });
+                } catch (error) {
+                    ctx.log("reviewDB: request failed:", String(error));
+                    box.appendChild(message("Could not reach ReviewDB. " + String(error.message || error)));
+                    return;
+                }
             }
 
             box.textContent = "";
@@ -178,9 +210,9 @@ module.exports = {
             if (showWarning()) box.appendChild(message("Be respectful. Reviews are public.", "warn"));
 
             const blocked = blockedIds();
-            const list = (data && Array.isArray(data.reviews) ? data.reviews : []).filter(
-                review => !(review.sender && blocked.has(String(review.sender.discordID || review.sender.id)))
-            );
+            const list = (data && Array.isArray(data.reviews) ? data.reviews : [])
+                .filter(review => !(review.sender && blocked.has(String(review.sender.discordID || review.sender.id))))
+                .slice(0, maxReviews());
 
             if (list.length === 0) {
                 box.appendChild(message("No reviews yet."));
@@ -215,6 +247,33 @@ module.exports = {
 
                 box.appendChild(row);
             }
+
+            // RiftCord extra: copy the shown reviews as plain text.
+            const copyBtn = document.createElement("button");
+            copyBtn.type = "button";
+            copyBtn.className = "copy";
+            copyBtn.textContent = "Copy reviews";
+            copyBtn.addEventListener("click", () => {
+                const text = list
+                    .map(review => {
+                        const who =
+                            (review.sender && (review.sender.username || review.sender.discordID)) || "Anonymous";
+                        const stars = "★".repeat(Math.max(0, Math.min(5, Number(review.star) || 0)));
+                        return who + " " + stars + ": " + String(review.comment || "");
+                    })
+                    .join("\n");
+                let ok = false;
+                try {
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(text);
+                        ok = true;
+                    }
+                } catch {
+                    ok = false;
+                }
+                copyBtn.textContent = ok ? "Copied" : "Clipboard refused";
+            });
+            box.appendChild(copyBtn);
 
             if (notifyReviews()) {
                 const meta = document.createElement("div");
@@ -267,6 +326,7 @@ module.exports = {
 
         return () => {
             document.removeEventListener("contextmenu", onContextMenu, true);
+            cache.clear();
             closePanel();
             ctx.removeCss("reviewDB");
         };

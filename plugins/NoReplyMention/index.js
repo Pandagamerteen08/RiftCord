@@ -5,8 +5,18 @@
 // false unless a user or role is listed. RiftCord cannot rewrite Discord's
 // source, so it changes the request Discord sends: the reply still points at
 // the message, but `allowed_mentions.replied_user` is set to false.
+//
+// RiftCord extras over Vencord:
+//   - neverPingBots (off): a reply to a bot never pings it, lists or not.
+//   - warnOnSuppressedReply (off): a short hint appears when a ping was stopped.
 
 const SHIFT = "Shift";
+const TOAST_ID = "riftcord-nrm-toast";
+const TOAST_CSS = [
+    "#" + TOAST_ID + "{position:fixed;right:18px;bottom:64px;z-index:2147483000;",
+    "background:#23252b;color:#e6e7ea;border:1px solid #33363d;border-radius:8px;",
+    "padding:8px 12px;font:500 13px/1.4 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.35)}"
+].join("");
 
 module.exports = {
     name: "noReplyMention",
@@ -68,6 +78,9 @@ module.exports = {
 
         /** The same rule as Vencord's shouldMention. */
         function shouldMention(message, holdingShift) {
+            if (ctx.option("neverPingBots", false) && message && message.author && message.author.bot) {
+                return false;
+            }
             const listed = isListed(message);
             const exempt = ctx.option("shouldPingListed", true) ? listed : !listed;
             const invert = !!ctx.option("inverseShiftReply", false);
@@ -102,6 +115,30 @@ module.exports = {
 
             const ping = shouldMention(author, shift);
             body.allowed_mentions = { ...(body.allowed_mentions || {}), replied_user: ping };
+            if (!ping && ctx.option("warnOnSuppressedReply", false)) showToast();
+        }
+
+        // Extra: a short hint when a reply ping was stopped.
+        let toastTimer = null;
+        function showToast() {
+            try {
+                if (!document.body) return;
+                let node = document.getElementById(TOAST_ID);
+                if (!node) {
+                    node = document.createElement("div");
+                    node.id = TOAST_ID;
+                    node.textContent = "Reply sent without a ping";
+                    document.body.appendChild(node);
+                }
+                if (toastTimer) clearTimeout(toastTimer);
+                toastTimer = setTimeout(() => {
+                    toastTimer = null;
+                    const old = document.getElementById(TOAST_ID);
+                    if (old) old.remove();
+                }, 1600);
+            } catch {
+                // A missing body must never stop a message from sending.
+            }
         }
 
         const stop = ctx.waitFor(
@@ -129,8 +166,14 @@ module.exports = {
             { interval: 250 }
         );
 
+        ctx.css("noReplyMention", TOAST_CSS);
+
         return () => {
             stop();
+            if (toastTimer) clearTimeout(toastTimer);
+            const toast = document.getElementById(TOAST_ID);
+            if (toast) toast.remove();
+            ctx.removeCss("noReplyMention");
             window.removeEventListener("keydown", onKeyDown, true);
             window.removeEventListener("keyup", onKeyUp, true);
             window.removeEventListener("blur", onBlur, true);

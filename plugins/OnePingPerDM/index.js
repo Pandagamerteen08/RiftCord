@@ -8,11 +8,16 @@
  * the message is the oldest unread one in that DM. RiftCord leaves the code
  * alone and mutes the sound player for a short window when such a message
  * arrives. Voice and call sounds are separate players, so they stay audible.
+ *
+ * RiftCord extras: `windowMs` sets how long the mute lasts (2500 ms by
+ * default); `resetOnAck` (on by default) lifts the mute at once when Discord
+ * marks that channel read; `logSkips` (on by default) writes one log line per
+ * skipped ping.
  */
 
 const DM = 1;
 const GROUP_DM = 3;
-const WINDOW_MS = 2500;
+const DEFAULT_WINDOW_MS = 2500;
 
 /** Find Discord's sound player: a class or object with play() and ensureAudio(). */
 function findSoundPlayer(ctx) {
@@ -70,6 +75,11 @@ module.exports = {
             };
             muted.push({ engine, original });
         }
+
+        const windowMs = () => {
+            const value = Number(ctx.option("windowMs", DEFAULT_WINDOW_MS));
+            return Number.isFinite(value) && value >= 100 ? Math.min(value, 60_000) : DEFAULT_WINDOW_MS;
+        };
 
         function affected(channelType) {
             const mode = String(ctx.option("channelToAffect", "both_dms"));
@@ -136,6 +146,7 @@ module.exports = {
         );
 
         let unsubscribe = null;
+        let unsubscribeAck = null;
 
         const stopDispatcher = ctx.waitFor(
             () => ctx.webpack.findByProps("dispatch", "subscribe", "register"),
@@ -146,8 +157,17 @@ module.exports = {
                         if (!message) return;
                         if (shouldPing(message)) return;
 
-                        suppressUntil = Date.now() + WINDOW_MS;
-                        ctx.log("onePingPerDM: sound skipped in channel", message.channel_id);
+                        suppressUntil = Date.now() + windowMs();
+                        if (ctx.option("logSkips", true)) {
+                            ctx.log("onePingPerDM: sound skipped in channel", message.channel_id);
+                        }
+                    });
+
+                    // Reading the DM lifts the mute right away, if asked for.
+                    unsubscribeAck = flux.subscribe("MESSAGE_ACK", event => {
+                        if (!ctx.option("resetOnAck", true)) return;
+                        if (!event || !event.channelId) return;
+                        suppressUntil = 0;
                     });
                 } catch (error) {
                     ctx.log("onePingPerDM: cannot subscribe:", String(error));
@@ -159,9 +179,10 @@ module.exports = {
         return () => {
             stopPlayer();
             stopDispatcher();
-            if (typeof unsubscribe === "function") {
+            for (const off of [unsubscribe, unsubscribeAck]) {
+                if (typeof off !== "function") continue;
                 try {
-                    unsubscribe();
+                    off();
                 } catch {
                     // The dispatcher may already be gone.
                 }

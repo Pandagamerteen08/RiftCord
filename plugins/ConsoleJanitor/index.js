@@ -7,6 +7,9 @@
  * expressions. RiftCord cannot rewrite that code, so it wraps Discord's console
  * methods at the source instead and drops the same known lines. The option keys
  * and their defaults are Vencord's, so an imported settings file still applies.
+ *
+ * Extra, not in Vencord: options extraNoise, recentMax and summaryOnStop, a
+ * count of dropped lines, and RiftCord.consoleJanitor.stats() in the console.
  */
 
 // The lines Vencord removes, by the text it looks for. Keep this list in step
@@ -31,11 +34,30 @@ module.exports = {
     authors: ["Nuckyz", "sadan", "RiftCord"],
 
     start(ctx) {
+        const dropped = {};
+        const recent = [];
+        for (const level of LEVELS) dropped[level] = 0;
+
         const whitelist = () =>
             String(ctx.option("whitelistedLoggers", "GatewaySocket; Routing/Utils"))
                 .split(";")
                 .map(name => name.trim())
                 .filter(Boolean);
+
+        const extraNoise = () =>
+            String(ctx.option("extraNoise", ""))
+                .split(";")
+                .map(name => name.trim())
+                .filter(Boolean);
+
+        const recentMax = () => Math.max(0, Number(ctx.option("recentMax", 20)) || 0);
+
+        function remember(level, text) {
+            const max = recentMax();
+            if (max <= 0) return;
+            recent.push({ level, text: text.slice(0, 200) });
+            while (recent.length > max) recent.shift();
+        }
 
         function textOf(args) {
             const parts = [];
@@ -61,6 +83,9 @@ module.exports = {
 
             if (NOISE.some(fragment => text.includes(fragment))) return true;
 
+            const extra = extraNoise();
+            if (extra.length > 0 && extra.some(fragment => text.includes(fragment))) return true;
+
             // Vencord keeps the port-in-use line and removes every other RPC error.
             if (text.includes("RPCServer:WSS") && !text.includes("EADDRINUSE")) return true;
 
@@ -82,7 +107,12 @@ module.exports = {
             ctx.patch(console, level, {
                 before(args) {
                     try {
-                        if (shouldDrop(level, textOf(args))) return null;
+                        const text = textOf(args);
+                        if (shouldDrop(level, text)) {
+                            dropped[level] = (dropped[level] || 0) + 1;
+                            remember(level, text);
+                            return null;
+                        }
                     } catch {
                         // A filter must never break a log call.
                     }
@@ -91,7 +121,34 @@ module.exports = {
             });
         }
 
+        const helper = {
+            stats: () => ({
+                dropped: { ...dropped },
+                recent: recent.slice(),
+                options: {
+                    disableLoggers: !!ctx.option("disableLoggers", false),
+                    disableSpotifyLogger: !!ctx.option("disableSpotifyLogger", true)
+                }
+            }),
+            reset: () => {
+                for (const level of LEVELS) dropped[level] = 0;
+                recent.length = 0;
+            }
+        };
+        if (typeof window !== "undefined") {
+            window.RiftCord = Object.assign(window.RiftCord || {}, { consoleJanitor: helper });
+        }
+
         ctx.log("consoleJanitor: filtering Discord's console");
-        return () => ctx.log("consoleJanitor: console restored");
+        return () => {
+            if (typeof window !== "undefined" && window.RiftCord) {
+                delete window.RiftCord.consoleJanitor;
+            }
+            if (!!ctx.option("summaryOnStop", false)) {
+                const total = Object.values(dropped).reduce((sum, n) => sum + n, 0);
+                ctx.log("consoleJanitor dropped", total, "console lines");
+            }
+            ctx.log("consoleJanitor: console restored");
+        };
     }
 };

@@ -8,6 +8,11 @@
  * and replaces the quote with one from the pool below.
  *
  * Discord text: the loading screen line that starts with "Did you know".
+ *
+ * RiftCord extras beyond Vencord:
+ *  - `excludeQuotes` (empty): quotes to leave out, separated like additionalQuotes.
+ *  - `shuffleBag` (true): no quote repeats until all have been shown once.
+ *  - `clickToChange` (true): click the loading quote to get another one.
  */
 
 // Vencord's own preset quotes, from its quotes.txt (GPL-3.0-or-later).
@@ -61,6 +66,9 @@ module.exports = {
         const keepDiscord = !!ctx.option("enableDiscordPresetQuotes", false);
         const extra = String(ctx.option("additionalQuotes", "") || "");
         const delimiter = String(ctx.option("additionalQuotesDelimiter", "|") || "|");
+        const bannedRaw = String(ctx.option("excludeQuotes", "") || "");
+        const useBag = !!ctx.option("shuffleBag", true);
+        const clickToChange = !!ctx.option("clickToChange", true);
 
         const pool = [];
         if (usePreset) pool.push(...PRESET);
@@ -68,14 +76,29 @@ module.exports = {
             const quote = part.trim();
             if (quote) pool.push(quote);
         }
+        // Leave out the quotes the user excluded.
+        const banned = new Set(
+            bannedRaw
+                .split(delimiter)
+                .map(part => part.trim())
+                .filter(Boolean)
+        );
+        for (let i = pool.length - 1; i >= 0; i--) {
+            if (banned.has(pool[i])) pool.splice(i, 1);
+        }
 
         // Nodes already given a quote, so a redraw does not reshuffle the line.
         const chosen = new WeakMap();
+        const prefixes = new WeakMap();
+        const touched = new Set();
+        let bag = [];
         let stopped = false;
 
         function pick() {
             if (pool.length === 0) return keepDiscord ? null : NO_QUOTES;
-            return pool[Math.floor(Math.random() * pool.length)];
+            if (!useBag) return pool[Math.floor(Math.random() * pool.length)];
+            if (bag.length === 0) bag = pool.slice();
+            return bag.splice(Math.floor(Math.random() * bag.length), 1)[0];
         }
 
         function handleTextNode(node) {
@@ -94,8 +117,35 @@ module.exports = {
             if (!replaceEvents && !LOADING.test(data)) return;
 
             const prefix = keepDiscord ? data.match(LOADING)[0] : "";
+            prefixes.set(node, prefix);
+            touched.add(node);
             node.data = prefix + quote;
         }
+
+        /** Give a quote line that is already on screen a new quote. */
+        function reroll(node) {
+            const quote = pick();
+            if (quote === null) return;
+            chosen.set(node, quote);
+            node.data = (prefixes.get(node) || "") + quote;
+        }
+
+        const onClick = event => {
+            if (!clickToChange || stopped) return;
+            const target = event.target;
+            if (!target || typeof target.contains !== "function") return;
+            for (const node of touched) {
+                if (!node.parentNode) {
+                    touched.delete(node);
+                    continue;
+                }
+                if (target === node || target.contains(node)) {
+                    reroll(node);
+                    return;
+                }
+            }
+        };
+        if (clickToChange) document.addEventListener("click", onClick, true);
 
         function scan(root) {
             if (!root) return;
@@ -150,6 +200,9 @@ module.exports = {
         return () => {
             stopped = true;
             observer.disconnect();
+            if (clickToChange) document.removeEventListener("click", onClick, true);
+            touched.clear();
+            bag = [];
             ctx.removeCss("loadingQuotes");
         };
     }

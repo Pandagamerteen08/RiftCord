@@ -8,9 +8,32 @@
 // button row Discord already draws for a message and pins it open with CSS.
 // The row is found from the DOM, so one Discord class rename cannot break the
 // whole plugin: the next pass finds the new class name.
+//
+// RiftCord extras: `pinToolbar` can turn pinning off, `extraClasses` adds your
+// own class names to pin, `scanIntervalMs` sets the re-scan time, `logPinned`
+// logs each new class, and the new behaviour is a shortcut (`toggleShortcut`,
+// default Alt+Shift+B) that pauses and resumes pinning while Discord runs.
 
 const ROW = 'li[id^="chat-messages-"]';
 const STYLE_ID = "showAllMessageButtons";
+
+/** "Alt+Shift+B" -> { key: "b", alt: true, shift: true, ... } or null. */
+function parseShortcut(text) {
+    const parts = String(text || "")
+        .split("+")
+        .map(part => part.trim())
+        .filter(Boolean);
+    if (parts.length === 0) return null;
+    const key = parts.pop().toLowerCase();
+    const has = name => parts.some(part => part.toLowerCase() === name);
+    return {
+        key,
+        alt: has("alt"),
+        ctrl: has("ctrl") || has("control"),
+        shift: has("shift"),
+        meta: has("meta")
+    };
+}
 
 module.exports = {
     name: "showAllMessageButtons",
@@ -19,13 +42,37 @@ module.exports = {
     authors: ["Nuckyz"],
 
     start(ctx) {
+        const pinToolbar = ctx.option("pinToolbar", true) !== false;
+        const extraClasses = String(ctx.option("extraClasses", "") || "")
+            .split(/[\s,]+/)
+            .filter(Boolean);
+        const scanMs = Math.min(
+            60000,
+            Math.max(1000, Number(ctx.option("scanIntervalMs", 5000)) || 5000)
+        );
+        const logPinned = !!ctx.option("logPinned", false);
+        const shortcut = parseShortcut(ctx.option("toggleShortcut", "Alt+Shift+B"));
+
+        if (!pinToolbar) {
+            ctx.log("showAllMessageButtons: pinToolbar is off, nothing to do");
+            return () => {};
+        }
+
         // Every class name that was pinned, so a re-scan can add a new one.
-        const classes = new Set();
+        const classes = new Set(extraClasses);
         let text = "";
         let pending = new Set();
         let flushTimer = null;
+        let paused = false;
 
         function writeCss() {
+            if (paused) {
+                if (text !== "") {
+                    text = "";
+                    ctx.css(STYLE_ID, "");
+                }
+                return;
+            }
             const rules = [];
             for (const name of classes) {
                 rules.push(
@@ -67,7 +114,7 @@ module.exports = {
                 }
                 if (added) {
                     writeCss();
-                    ctx.log("showAllMessageButtons: pinned", own);
+                    if (logPinned) ctx.log("showAllMessageButtons: pinned", own);
                 }
                 return;
             }
@@ -95,7 +142,23 @@ module.exports = {
             }, 150);
         }
 
+        writeCss();
         for (const row of document.querySelectorAll(ROW)) queue(row);
+
+        // Pause or resume pinning from the keyboard, without a Discord restart.
+        function onKeyDown(event) {
+            if (!shortcut || event.repeat) return;
+            if (String(event.key || "").toLowerCase() !== shortcut.key) return;
+            if (!!event.altKey !== shortcut.alt) return;
+            if (!!event.ctrlKey !== shortcut.ctrl) return;
+            if (!!event.shiftKey !== shortcut.shift) return;
+            if (!!event.metaKey !== shortcut.meta) return;
+            paused = !paused;
+            event.preventDefault();
+            writeCss();
+            ctx.log("showAllMessageButtons:", paused ? "paused" : "resumed");
+        }
+        if (shortcut) document.addEventListener("keydown", onKeyDown, true);
 
         const observer = new MutationObserver(records => {
             for (const record of records) {
@@ -129,18 +192,20 @@ module.exports = {
                     scan();
                 }, 150);
             }
-        }, 5000);
+        }, scanMs);
 
         if (!classes.size) {
             ctx.log("showAllMessageButtons: toolbar not found yet, waiting for a message");
         }
 
         return () => {
+            if (shortcut) document.removeEventListener("keydown", onKeyDown, true);
             observer.disconnect();
             clearInterval(timer);
             if (flushTimer) clearTimeout(flushTimer);
             pending.clear();
             classes.clear();
+            paused = false;
             ctx.removeCss(STYLE_ID);
         };
     }

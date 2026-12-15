@@ -10,6 +10,10 @@
  *
  * Vencord checks SEND_MESSAGES before it shows the button. This port does the
  * same when Discord's permission store can be reached.
+ *
+ * RiftCord extras: buttonLabel, alwaysVisible, trailingSpace and
+ * shiftClickCopies options; Shift+click copies "<@id>" to the clipboard
+ * instead of inserting it into the chat box.
  */
 
 const SEND_MESSAGES = 1n << 11n;
@@ -61,8 +65,13 @@ module.exports = {
     authors: ["kemo", "RiftCord"],
 
     start(ctx) {
+        const buttonLabel = String(ctx.option("buttonLabel", "@")) || "@";
+        const alwaysVisible = !!ctx.option("alwaysVisible", false);
+        const trailingSpace = ctx.option("trailingSpace", true) !== false;
+        const shiftClickCopies = !!ctx.option("shiftClickCopies", true);
         let permissions = null;
         let channels = null;
+        let copyTimer = null;
 
         ctx.waitFor(
             () => ctx.webpack.findByProps("can", "canBasicChannel"),
@@ -111,7 +120,7 @@ module.exports = {
                 selection.addRange(range);
             }
 
-            const text = "<@" + id + "> ";
+            const text = "<@" + id + ">" + (trailingSpace ? " " : "");
             let ok = false;
             try {
                 ok = document.execCommand("insertText", false, text);
@@ -135,12 +144,39 @@ module.exports = {
 
             const button = document.createElement("div");
             button.className = "riftcord-qm";
-            button.textContent = "@";
-            button.title = "Quick mention";
+            button.textContent = buttonLabel;
+            button.title = shiftClickCopies ? "Quick mention (Shift+click copies it)" : "Quick mention";
             button.setAttribute("role", "button");
             button.addEventListener("click", event => {
                 event.preventDefault();
                 event.stopPropagation();
+
+                // RiftCord extra: Shift+click copies "<@id>" to the clipboard.
+                if (event.shiftKey && shiftClickCopies) {
+                    const mention = "<@" + id + ">";
+                    const done = ok => {
+                        button.textContent = ok ? "\u2713" : buttonLabel;
+                        if (copyTimer) clearTimeout(copyTimer);
+                        copyTimer = setTimeout(() => {
+                            copyTimer = null;
+                            button.textContent = buttonLabel;
+                        }, 900);
+                    };
+                    try {
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(mention).then(
+                                () => done(true),
+                                () => {
+                                    if (insertMention(id)) ctx.log("quickMention inserted mention for", id);
+                                }
+                            );
+                            return;
+                        }
+                    } catch (error) {
+                        ctx.log("quickMention: clipboard failed:", String(error));
+                    }
+                }
+
                 if (insertMention(id)) ctx.log("quickMention inserted mention for", id);
             });
 
@@ -155,7 +191,10 @@ module.exports = {
             }
         };
 
-        ctx.css("quickMention", CSS);
+        ctx.css(
+            "quickMention",
+            CSS + (alwaysVisible ? ".riftcord-qm{opacity:.55}" : "")
+        );
 
         const observer = new MutationObserver(records => {
             for (const record of records) {
@@ -169,6 +208,7 @@ module.exports = {
 
         return () => {
             observer.disconnect();
+            if (copyTimer) clearTimeout(copyTimer);
             for (const button of document.querySelectorAll(".riftcord-qm")) button.remove();
             ctx.removeCss("quickMention");
         };

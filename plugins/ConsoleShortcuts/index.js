@@ -7,6 +7,13 @@
  * `me` or `channel` in the DevTools console. RiftCord has no Vencord object, so
  * the aliases point at RiftCord's own lookup helpers. Run `RiftCord.shortcutList`
  * in DevTools for the list.
+ *
+ * RiftCord additions on top of Vencord:
+ *   - extra aliases `guilds`, `permissions` and `relationships` (storeAliases)
+ *   - `exposeRiftCord` and `logReady` switches
+ *   - a new console helper `rcCopy(alias)`: it reads an alias and copies the
+ *     result to the clipboard as JSON, so a store value can be pasted in a bug
+ *     report without opening the object by hand
  */
 
 module.exports = {
@@ -18,6 +25,11 @@ module.exports = {
     start(ctx) {
         const webpack = ctx.webpack;
         const storeCache = new Map();
+
+        // New RiftCord options. Every default keeps the Vencord-like behaviour.
+        const exposeRiftCord = ctx.option("exposeRiftCord", true) !== false;
+        const storeAliases = ctx.option("storeAliases", true) !== false;
+        const logReady = ctx.option("logReady", true) !== false;
 
         function findStore(name) {
             if (storeCache.has(name)) return storeCache.get(name);
@@ -48,6 +60,12 @@ module.exports = {
             messages: () => webpack.findByProps("getMessage", "getMessages"),
             dispatcher: () => webpack.findByProps("dispatch", "subscribe", "register")
         };
+
+        if (storeAliases) {
+            stores.guilds = () => webpack.findByProps("getGuild", "getGuilds");
+            stores.permissions = () => webpack.findByProps("can", "computePermissions");
+            stores.relationships = () => webpack.findByProps("getRelationship", "isBlocked");
+        }
 
         function currentChannelId() {
             try {
@@ -107,6 +125,12 @@ module.exports = {
             reload: () => location.reload()
         };
 
+        if (storeAliases) {
+            shortcuts.guilds = () => stores.guilds();
+            shortcuts.permissions = () => stores.permissions();
+            shortcuts.relationships = () => stores.relationships();
+        }
+
         const undo = [];
 
         for (const [name, get] of Object.entries(shortcuts)) {
@@ -132,28 +156,107 @@ module.exports = {
             }
         }
 
-        try {
-            Object.defineProperty(window, "RiftCord", {
-                configurable: true,
-                enumerable: true,
-                value: {
-                    shortcutList: Object.keys(shortcuts),
-                    dataDir: ctx.dataDir,
-                    findStore
+        // --- New behaviour: rcCopy(alias) copies an alias value as JSON ---------
+
+        function copyText(text) {
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(text).catch(() => {});
+                    return true;
                 }
-            });
+            } catch {
+                // Fall through.
+            }
+            try {
+                const area = document.createElement("textarea");
+                area.value = text;
+                area.style.position = "fixed";
+                area.style.opacity = "0";
+                document.body.appendChild(area);
+                area.select();
+                const ok = document.execCommand("copy");
+                area.remove();
+                return !!ok;
+            } catch {
+                return false;
+            }
+        }
+
+        function jsonSafe(value) {
+            const seen = new WeakSet();
+            const text = JSON.stringify(
+                value,
+                (_key, item) => {
+                    if (typeof item === "function") return "[function]";
+                    if (typeof item === "object" && item !== null) {
+                        if (seen.has(item)) return "[seen]";
+                        seen.add(item);
+                    }
+                    return item;
+                },
+                2
+            );
+            return text === undefined ? String(value) : text;
+        }
+
+        function rcCopy(name) {
+            const entry = shortcuts[name];
+            if (!entry) {
+                ctx.log("rcCopy:", name, "is not an alias. Try RiftCord.shortcutList.");
+                return false;
+            }
+            let value;
+            try {
+                value = entry();
+            } catch (error) {
+                ctx.log("rcCopy:", name, "failed:", String(error));
+                return false;
+            }
+            const ok = copyText(jsonSafe(value));
+            ctx.log(ok ? "rcCopy: copied" : "rcCopy: clipboard refused", name);
+            return ok;
+        }
+
+        try {
+            window.rcCopy = rcCopy;
             undo.push(() => {
                 try {
-                    delete window.RiftCord;
+                    delete window.rcCopy;
                 } catch {
                     // Not configurable: nothing to do.
                 }
             });
         } catch {
-            // The aliases above still work.
+            ctx.log("consoleShortcuts: window.rcCopy is taken, skipped");
         }
 
-        ctx.log("consoleShortcuts ready:", Object.keys(shortcuts).join(", "));
+        if (exposeRiftCord) {
+            try {
+                Object.defineProperty(window, "RiftCord", {
+                    configurable: true,
+                    enumerable: true,
+                    value: {
+                        shortcutList: Object.keys(shortcuts),
+                        dataDir: ctx.dataDir,
+                        findStore,
+                        rcCopy
+                    }
+                });
+                undo.push(() => {
+                    try {
+                        delete window.RiftCord;
+                    } catch {
+                        // Not configurable: nothing to do.
+                    }
+                });
+            } catch {
+                // The aliases above still work.
+            }
+        }
+
+        if (logReady) {
+            ctx.log("consoleShortcuts ready:", Object.keys(shortcuts).join(", "));
+        }
         return () => undo.forEach(fn => fn());
     }
 };

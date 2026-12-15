@@ -6,7 +6,19 @@
  * Discord shows relative times with the moment library. Vencord sets its
  * rounding to floor; RiftCord calls the same moment function on Discord's own
  * module and puts plain rounding back when the plugin stops.
+ *
+ * Extra over Vencord: `rounding` chooses floor (default), ceil or trunc;
+ * `keepApplied` watches for Discord replacing the moment module and applies the
+ * setting again; `logChange` writes one line each time it is applied. New
+ * behaviour: `RiftCord.dontRoundMyTimestamps.current()` names the rounding in
+ * use. Every default keeps the old behaviour.
  */
+
+const ROUNDING = {
+    floor: Math.floor,
+    ceil: Math.ceil,
+    trunc: Math.trunc
+};
 
 module.exports = {
     name: "dontRoundMyTimestamps",
@@ -15,7 +27,37 @@ module.exports = {
     authors: ["Lexi", "RiftCord"],
 
     start(ctx) {
+        const chosenName = String(ctx.option("rounding", "floor")).toLowerCase();
+        const chosen = ROUNDING[chosenName] || Math.floor;
+        const keepApplied = !!ctx.option("keepApplied", true);
+        const logChange = !!ctx.option("logChange", false);
+
         let applied = false;
+        let lastModule = null;
+        let watchTimer = null;
+        const steps = [];
+
+        function apply(moment) {
+            try {
+                moment.relativeTimeRounding(chosen);
+                applied = true;
+                lastModule = moment;
+                if (logChange) ctx.log("dontRoundMyTimestamps: rounding set to", chosenName, "step", steps.length + 1);
+                return true;
+            } catch (error) {
+                ctx.log("dontRoundMyTimestamps failed:", String(error));
+                return false;
+            }
+        }
+
+        // New behaviour: a console helper that says what is in use.
+        if (typeof window !== "undefined") {
+            window.RiftCord = window.RiftCord || {};
+            window.RiftCord.dontRoundMyTimestamps = {
+                current: () => (applied ? chosenName : "discord default"),
+                applied: () => steps.length
+            };
+        }
 
         const stopWait = ctx.waitFor(
             () => ctx.webpack.findByProps("relativeTimeRounding"),
@@ -24,12 +66,18 @@ module.exports = {
                     ctx.log("dontRoundMyTimestamps: no rounding function, plugin off");
                     return;
                 }
-                try {
-                    moment.relativeTimeRounding(Math.floor);
-                    applied = true;
-                    ctx.log("dontRoundMyTimestamps: rounding down");
-                } catch (error) {
-                    ctx.log("dontRoundMyTimestamps failed:", String(error));
+                if (apply(moment)) steps.push(chosenName);
+                ctx.log("dontRoundMyTimestamps: rounding", chosenName);
+
+                // Discord can hand out a new moment module after a reload. Look
+                // once in a while and set the rounding again if it was lost.
+                if (keepApplied && !watchTimer) {
+                    watchTimer = setInterval(() => {
+                        const now = ctx.webpack.findByProps("relativeTimeRounding");
+                        if (!now || typeof now.relativeTimeRounding !== "function") return;
+                        if (now === lastModule && applied) return;
+                        if (apply(now)) steps.push(chosenName);
+                    }, 5000);
                 }
             },
             {
@@ -40,12 +88,20 @@ module.exports = {
 
         return () => {
             stopWait();
-            if (!applied) return;
-            const moment = ctx.webpack.findByProps("relativeTimeRounding");
-            try {
-                if (moment) moment.relativeTimeRounding(Math.round);
-            } catch {
-                // Discord is closing. The default returns on the next start.
+            if (watchTimer) {
+                clearInterval(watchTimer);
+                watchTimer = null;
+            }
+            if (applied) {
+                const moment = ctx.webpack.findByProps("relativeTimeRounding");
+                try {
+                    if (moment) moment.relativeTimeRounding(Math.round);
+                } catch {
+                    // Discord is closing. The default returns on the next start.
+                }
+            }
+            if (typeof window !== "undefined" && window.RiftCord) {
+                delete window.RiftCord.dontRoundMyTimestamps;
             }
             ctx.log("dontRoundMyTimestamps: rounding back to nearest");
         };

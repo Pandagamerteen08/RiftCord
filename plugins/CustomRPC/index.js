@@ -10,6 +10,9 @@
  * Vencord also rewrites Discord's profile code so your own buttons show. That
  * needs a source patch, which RiftCord does not do, so your buttons show to
  * other people and not to you, as before.
+ *
+ * RiftCord extras: options refreshSeconds, clearOnStop and logActivity, and
+ * RiftCord.customRPC.preview() / .refresh() in the DevTools console.
  */
 
 // Activity flag 1 << 0 opens the activity up to be shown.
@@ -151,6 +154,10 @@ module.exports = {
         let timer = null;
         let stopWait = null;
 
+        const refreshSeconds = Math.max(5, Math.min(3600, Number(ctx.option("refreshSeconds", 20)) || 20));
+        const clearOnStop = ctx.option("clearOnStop", true) !== false;
+        const logActivity = ctx.option("logActivity", true) !== false;
+
         function publish(activity) {
             const dispatcher = ctx.webpack.findByProps("dispatch", "subscribe", "register");
             if (!dispatcher) {
@@ -195,8 +202,24 @@ module.exports = {
             // A newer refresh won while the image keys were fetched.
             if (current !== revision) return;
             publish(activity);
-            ctx.log("customRPC: activity set to", activity && activity.name);
+            if (logActivity) ctx.log("customRPC: activity set to", activity && activity.name);
         }
+
+        // RiftCord extra: RiftCord.customRPC.preview() builds the activity that
+        // would be sent, and .refresh() sends it again now. Both are removed
+        // when the plugin stops.
+        const api = {
+            preview: async () => {
+                const profile = currentProfile(ctx);
+                return profile ? buildActivity(ctx, profile) : null;
+            },
+            refresh: () => refresh(true)
+        };
+        const host = typeof globalThis !== "undefined" ? globalThis : window;
+        const holder = host.RiftCord && typeof host.RiftCord === "object" ? host.RiftCord : (host.RiftCord = {});
+        const hadApi = Object.prototype.hasOwnProperty.call(holder, "customRPC");
+        const oldApi = holder.customRPC;
+        holder.customRPC = api;
 
         const stopTimeout = ctx.waitFor(
             () => ctx.webpack.findByProps("dispatch", "subscribe", "register"),
@@ -204,7 +227,7 @@ module.exports = {
                 refresh(true);
                 // Discord starts a session later than the plugin. Publish again
                 // when that happens, and when the settings text changes.
-                timer = setInterval(() => refresh(false), 20_000);
+                timer = setInterval(() => refresh(false), refreshSeconds * 1000);
             },
             { interval: 500, timeout: 90_000 }
         );
@@ -214,7 +237,9 @@ module.exports = {
             if (stopWait) stopWait();
             if (timer) clearInterval(timer);
             revision++;
-            publish(null);
+            if (clearOnStop) publish(null);
+            if (hadApi) holder.customRPC = oldApi;
+            else delete holder.customRPC;
             ctx.log("customRPC: activity cleared");
         };
     }

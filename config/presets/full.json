@@ -499,6 +499,15 @@
         },
         "xsOverlay": {
             "enabled": true
+        },
+        "messageDrafts": {
+            "enabled": true
+        },
+        "channelNotes": {
+            "enabled": true
+        },
+        "quickSwitcherPlus": {
+            "enabled": true
         }
     }
 }

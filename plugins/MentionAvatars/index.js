@@ -9,6 +9,12 @@
  *
  * Discord data: the mention span carries the user or role id in a data
  * attribute; the name and colour stay Discord's own.
+ *
+ * RiftCord extras beyond Vencord:
+ *  - `avatarSizeEm` (1): icon size in text widths, 0.6 to 2.
+ *  - `showForBots` (true): set it off to skip avatars on bot mentions.
+ *  - `showTooltip` (true): the icon shows the user or role name.
+ *  - New behaviour: click an icon to copy the mention (<@id> or <@&id>).
  */
 
 const CDN = "https://cdn.discordapp.com";
@@ -42,6 +48,9 @@ module.exports = {
 
     start(ctx) {
         const showAtSymbol = !!ctx.option("showAtSymbol", true);
+        const sizeEm = Math.min(2, Math.max(0.6, Number(ctx.option("avatarSizeEm", 1)) || 1));
+        const showForBots = !!ctx.option("showForBots", true);
+        const showTooltip = !!ctx.option("showTooltip", true);
 
         const modules = {};
         const seen = new WeakSet();
@@ -75,12 +84,36 @@ module.exports = {
             );
         }
 
-        function makeIcon(src, isRole) {
+        function copyText(text) {
+            try {
+                if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                    const result = navigator.clipboard.writeText(text);
+                    if (result && typeof result.then === "function") {
+                        result.then(
+                            () => ctx.log("mentionAvatars: copied", text),
+                            () => ctx.log("mentionAvatars: copy failed")
+                        );
+                    }
+                    return;
+                }
+            } catch {
+                // Fall through to the log line.
+            }
+            ctx.log("mentionAvatars: clipboard not available; mention:", text);
+        }
+
+        /** One icon. A click copies the mention, for users and roles alike. */
+        function makeIcon(src, isRole, id, label) {
             const img = document.createElement("img");
             img.className = "riftcord-ma-icon" + (isRole ? " riftcord-ma-role" : "");
             img.src = src;
             img.loading = "lazy";
-            img.setAttribute("aria-hidden", "true");
+            if (showTooltip && label) img.title = label + " - click to copy the mention";
+            img.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                copyText(isRole ? "<@&" + id + ">" : "<@" + id + ">");
+            });
             return img;
         }
 
@@ -100,8 +133,10 @@ module.exports = {
             }
 
             if (user) {
+                if (!showForBots && user.bot) return;
                 const src = avatarUrl(user, guildId);
-                if (src) element.insertBefore(makeIcon(src, false), element.firstChild);
+                const label = user.globalName || user.global_name || user.username || "User";
+                if (src) element.insertBefore(makeIcon(src, false, id, label), element.firstChild);
             } else {
                 let role = null;
                 try {
@@ -113,7 +148,7 @@ module.exports = {
                 const src = role.icon
                     ? CDN + "/role-icons/" + id + "/" + role.icon + ".webp?size=24&quality=lossless"
                     : DEFAULT_ROLE_ICON;
-                element.insertBefore(makeIcon(src, true), element.firstChild);
+                element.insertBefore(makeIcon(src, true, id, role.name || "Role"), element.firstChild);
             }
 
             if (!showAtSymbol) {
@@ -161,7 +196,7 @@ module.exports = {
         ctx.css(
             "mentionAvatars",
             [
-                "img.riftcord-ma-icon{vertical-align:middle;width:1em!important;height:1em;",
+                "img.riftcord-ma-icon{vertical-align:middle;cursor:pointer;width:" + sizeEm + "em!important;height:" + sizeEm + "em;",
                 "border-radius:50%;margin:0 4px .2rem 2px;box-sizing:border-box;object-fit:cover}",
                 "img.riftcord-ma-role{margin:0 2px .2rem 4px}"
             ].join("")

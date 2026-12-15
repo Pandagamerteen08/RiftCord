@@ -1,14 +1,26 @@
 "use strict";
-// Port of Vencord's BetterGifAltText (GPL-3.0-or-later). This file is GPL-3.0-or-later.
+// Port of Vencord's BetterGifAltText (GPL-3.0-or-later).
 //
 // Vencord patches Discord's GIF component so the alt text reads
 // "GIF - <words from the file name>" instead of "GIF".
 //
-// RiftCord cannot replace a React component. It sets the same alt text on the
-// image elements themselves, which is what a screen reader reads, and is also
-// what Discord shows if the image fails to load.
+// RiftCord sets the same alt text on the image elements themselves, which is
+// what a screen reader reads and what Discord shows if the image fails.
+//
+// Extra over Vencord:
+//   * `includeSource` adds the host: "(Tenor)" or "(Giphy)" or "(GIF file)".
+//   * `maxLength` caps the description length (default 300).
+//   * A `title` tooltip is added when the image has none, so a hover shows the
+//     description too, and RiftCord.betterGifAltText.fixAll() re-scans the page.
 
 const GIF_SRC = /\.gif(\?|#|$)|tenor\.com|giphy\.com/i;
+
+function hostOf(url) {
+    const text = String(url || "");
+    if (/tenor\.com/i.test(text)) return "Tenor";
+    if (/giphy\.com/i.test(text)) return "Giphy";
+    return "GIF file";
+}
 
 module.exports = {
     name: "betterGifAltText",
@@ -18,6 +30,10 @@ module.exports = {
 
     start(ctx) {
         let changed = 0;
+
+        // New options.
+        const includeSource = ctx.option("includeSource", false) === true;
+        const maxLength = Math.max(20, Math.min(1000, Number(ctx.option("maxLength", 300)) || 300));
 
         function wordsFrom(url) {
             let text = String(url || "");
@@ -34,7 +50,14 @@ module.exports = {
                 .filter(Boolean)
                 .slice(0, 20)
                 .join(" ");
-            return name.length > 300 ? name.slice(0, 300) + "..." : name;
+            return name;
+        }
+
+        function describe(src) {
+            const words = wordsFrom(src);
+            let text = words ? "GIF - " + words : "";
+            if (includeSource) text = text + (text ? " " : "GIF") + "(" + hostOf(src) + ")";
+            return text.length > maxLength ? text.slice(0, maxLength - 3) + "..." : text;
         }
 
         function altify(img) {
@@ -43,16 +66,21 @@ module.exports = {
             if (!GIF_SRC.test(src)) return;
 
             const current = (img.getAttribute("alt") || "").trim();
-            // Respect a real description; only replace the plain "GIF".
+            // Respect a real description; only replace the plain "GIF" or nothing.
             if (current && current !== "GIF") {
                 img.dataset.riftcordGifAlt = "kept";
                 return;
             }
 
-            const words = wordsFrom(src);
-            if (!words) return;
-            img.setAttribute("alt", "GIF - " + words);
+            const text = describe(src);
+            if (!text) return;
+            img.setAttribute("alt", text);
             img.dataset.riftcordGifAlt = "set";
+            // New: a tooltip when the image has none of its own.
+            if (!img.getAttribute("title")) {
+                img.setAttribute("title", text);
+                img.dataset.riftcordGifAltTitle = "set";
+            }
             changed++;
         }
 
@@ -81,8 +109,37 @@ module.exports = {
             attributeFilter: ["src"]
         });
 
+        // New: console helper to rescan a whole page after a big change.
+        try {
+            globalThis.RiftCord = globalThis.RiftCord || {};
+            globalThis.RiftCord.betterGifAltText = {
+                fixAll: () => {
+                    scan(document.body || document.documentElement);
+                    return changed;
+                },
+                count: () => changed
+            };
+        } catch {
+            // Console helper only.
+        }
+
         ctx.log("betterGifAltText ready,", changed, "images described so far");
 
-        return () => observer.disconnect();
+        return () => {
+            observer.disconnect();
+            // Remove the tooltips this plugin added; keep the alt text, which
+            // describes the picture and does no harm.
+            for (const img of document.querySelectorAll('img[data-riftcord-gif-alt-title="set"]')) {
+                if (img.dataset.riftcordGifAltTitle === "set") {
+                    img.removeAttribute("title");
+                    delete img.dataset.riftcordGifAltTitle;
+                }
+            }
+            try {
+                if (globalThis.RiftCord) delete globalThis.RiftCord.betterGifAltText;
+            } catch {
+                // Nothing to undo.
+            }
+        };
     }
 };

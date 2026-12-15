@@ -12,6 +12,13 @@
  * Vencord patches the profile component. RiftCord cannot replace a React
  * component, so it adds "themeColors" to the profile object that Discord's
  * profile store returns. Discord's own theme code then paints the popout.
+ *
+ * Extra, not in Vencord:
+ *   * `fallbackTheme` - when a profile has no hidden colours, use two colours
+ *     of your own (`fallbackPrimary`, `fallbackAccent`)
+ *   * `cacheSize` - how many decoded profiles to remember (default 500)
+ *   * RiftCord.fakeProfileThemes.random() - makes a pleasant random pair and
+ *     copies the hidden text to the clipboard
  */
 
 const BASE = 0xe0000;
@@ -52,7 +59,23 @@ function decode(bio) {
     return [parseInt(match[1], 16), parseInt(match[2], 16)];
 }
 
-function colorsOf(profile) {
+/** HSL (hue in degrees, s and l in percent) -> one 24-bit number. */
+function hslToRgb(hue, saturation, lightness) {
+    const s = saturation / 100;
+    const l = lightness / 100;
+    const k = n => (n + hue / 30) % 12;
+    const a = s * Math.min(l, 1 - l);
+    const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+    return (Math.round(f(0) * 255) << 16) | (Math.round(f(8) * 255) << 8) | Math.round(f(4) * 255);
+}
+
+/** "#5865f2" or "5865f2" -> number, or null. */
+function parseHex(value) {
+    const match = /^#?([0-9a-fA-F]{6})$/.exec(String(value || "").trim());
+    return match ? parseInt(match[1], 16) : null;
+}
+
+function colorsOf(profile, limit) {
     if (!profile || typeof profile !== "object") return null;
     if (typeof profile.bio !== "string") return null;
 
@@ -62,6 +85,14 @@ function colorsOf(profile) {
 
     const colors = decode(profile.bio);
     cache.set(userId, { bio: profile.bio, colors });
+
+    // Extra: keep the cache small when you look at a lot of profiles.
+    if (limit > 0 && cache.size > limit) {
+        for (const key of cache.keys()) {
+            if (cache.size <= limit) break;
+            cache.delete(key);
+        }
+    }
     return colors;
 }
 
@@ -74,6 +105,19 @@ module.exports = {
     start(ctx) {
         // Vencord's option: which colours win when a profile has both.
         const nitroFirst = () => !!ctx.option("nitroFirst", true);
+        // Extra options.
+        const fallbackTheme = () => !!ctx.option("fallbackTheme", false);
+        const cacheSize = () => {
+            const value = Number(ctx.option("cacheSize", 500));
+            if (!Number.isFinite(value)) return 500;
+            return Math.min(5_000, Math.max(10, value));
+        };
+        const fallbackColors = () => {
+            if (!fallbackTheme()) return null;
+            const primary = parseHex(ctx.option("fallbackPrimary", "#5865f2"));
+            const accent = parseHex(ctx.option("fallbackAccent", "#eb459e"));
+            return primary === null || accent === null ? null : [primary, accent];
+        };
 
         ctx.css(
             "fakeProfileThemes",
@@ -91,7 +135,7 @@ module.exports = {
                         after(args, result) {
                             if (!result || typeof result !== "object") return;
                             try {
-                                const colors = colorsOf(result);
+                                const colors = colorsOf(result, cacheSize()) || fallbackColors();
                                 if (!colors) return;
 
                                 // A real Nitro theme wins if the user asked for that.
@@ -132,6 +176,19 @@ module.exports = {
             text(primary, accent) {
                 const text = encode(parseInt(String(primary).replace("#", ""), 16), parseInt(String(accent).replace("#", ""), 16));
                 console.log("[RiftCord] paste this in your bio:", JSON.stringify(text));
+                return text;
+            },
+            /** Extra: a random pair that goes well together, copied for you. */
+            random() {
+                const hue = Math.floor(Math.random() * 360);
+                const other = (hue + 40 + Math.floor(Math.random() * 80)) % 360;
+                const text = encode(hslToRgb(hue, 70, 55), hslToRgb(other, 70, 60));
+                try {
+                    navigator.clipboard.writeText(text);
+                    ctx.log("fakeProfileThemes: random pair copied, paste it in your bio");
+                } catch (error) {
+                    ctx.log("fakeProfileThemes: cannot copy:", String(error));
+                }
                 return text;
             }
         };

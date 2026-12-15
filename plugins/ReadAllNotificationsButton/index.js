@@ -6,6 +6,10 @@
  * Vencord draws a small "Read All" button above the server list. RiftCord puts
  * the same button above the guild list with the DOM, then sends Discord's own
  * BULK_ACK event for every channel that still has an unread message.
+ *
+ * RiftCord extras: buttonLabel, showBadge (a live unread count on the button),
+ * hideWhenAllRead (hide the button when nothing is unread) and refreshMs (how
+ * often the count is worked out).
  */
 
 const BUTTON_ID = "riftcord-read-all";
@@ -17,8 +21,15 @@ module.exports = {
     authors: ["kemo"],
 
     start(ctx) {
+        const buttonLabel = String(ctx.option("buttonLabel", "Read All")) || "Read All";
+        const showBadge = !!ctx.option("showBadge", false);
+        const hideWhenAllRead = !!ctx.option("hideWhenAllRead", false);
+        const rawRefresh = Number(ctx.option("refreshMs", 3000));
+        const refreshMs = Number.isFinite(rawRefresh) ? Math.min(60_000, Math.max(1000, rawRefresh)) : 3000;
         let mods = null;
         let observer = null;
+        let badgeTimer = null;
+        let resetTimer = null;
 
         function findModules() {
             const wp = ctx.webpack;
@@ -83,13 +94,43 @@ module.exports = {
             return found;
         }
 
+        function resetLabel(button, ms) {
+            if (resetTimer) clearTimeout(resetTimer);
+            resetTimer = setTimeout(() => {
+                resetTimer = null;
+                const current = document.getElementById(BUTTON_ID) || button;
+                if (current) current.textContent = buttonLabel;
+                updateBadge();
+            }, ms);
+        }
+
+        /** RiftCord extra: keep the button title and badge in step with unread mail. */
+        function updateBadge() {
+            const button = document.getElementById(BUTTON_ID);
+            if (!button) return;
+            let count = 0;
+            try {
+                count = unreadChannels().length;
+            } catch {
+                count = 0;
+            }
+            button.title = buttonLabel + (count > 0
+                ? " (" + count + " channel" + (count === 1 ? "" : "s") + " with unread messages)"
+                : " (nothing unread)");
+            if (showBadge) {
+                button.dataset.unread = String(count);
+                button.textContent = count > 0 ? buttonLabel + " \u00b7 " + count : buttonLabel;
+            }
+            if (hideWhenAllRead) {
+                button.style.visibility = count === 0 ? "hidden" : "";
+            }
+        }
+
         function readAll(button) {
             const channels = unreadChannels().filter(entry => entry.channelId !== undefined);
             if (channels.length === 0) {
                 button.textContent = "All read";
-                setTimeout(() => {
-                    button.textContent = "Read All";
-                }, 1500);
+                resetLabel(button, 1500);
                 return;
             }
 
@@ -101,9 +142,7 @@ module.exports = {
                 ctx.log("readAllNotificationsButton failed:", String(error));
                 button.textContent = "Failed";
             }
-            setTimeout(() => {
-                button.textContent = "Read All";
-            }, 1500);
+            resetLabel(button, 1500);
         }
 
         function guildList() {
@@ -127,7 +166,7 @@ module.exports = {
             const button = document.createElement("button");
             button.id = BUTTON_ID;
             button.type = "button";
-            button.textContent = "Read All";
+            button.textContent = buttonLabel;
             button.title = "Mark every server as read";
             button.addEventListener("click", event => {
                 event.preventDefault();
@@ -158,6 +197,8 @@ module.exports = {
             found => {
                 mods = found;
                 addButton();
+                updateBadge();
+                badgeTimer = setInterval(updateBadge, refreshMs);
 
                 observer = new MutationObserver(() => addButton());
                 observer.observe(document.body || document.documentElement, { childList: true, subtree: true });
@@ -169,6 +210,10 @@ module.exports = {
 
         return () => {
             stopLookup();
+            if (badgeTimer) clearInterval(badgeTimer);
+            if (resetTimer) clearTimeout(resetTimer);
+            badgeTimer = null;
+            resetTimer = null;
             if (observer) observer.disconnect();
             removeButton();
             ctx.removeCss("readAllNotificationsButton");

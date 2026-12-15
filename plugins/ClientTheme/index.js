@@ -8,11 +8,15 @@
  * This port does the same with plain DOM work, so it needs no Discord module.
  *
  * Option kept from Vencord: color (hex without the #, default 313338).
+ *
+ * Extra, not in Vencord: options hueShift, saturationBoost and
+ * styleScrollbars, and the scrollbar/selection CSS that follows the theme.
  */
 
 const DEFAULT_COLOR = "313338";
 const VARS_ID = "clientTheme-vars";
 const OVERRIDES_ID = "clientTheme-overrides";
+const SCROLL_ID = "clientTheme-scrollbars";
 
 /** Hex code to hue, saturation and lightness, as Vencord's colorUtils does. */
 function hexToHSL(hexCode) {
@@ -123,23 +127,48 @@ module.exports = {
 
     start(ctx) {
         let appliedColor = null;
+        let appliedSignature = null;
         let overridesReady = false;
         let stopped = false;
 
+        const offset = (key, fallback) => {
+            const value = Number(ctx.option(key, fallback));
+            return Number.isFinite(value) ? value : fallback;
+        };
+        const hueShift = () => ((offset("hueShift", 0) % 360) + 360) % 360;
+        const saturationBoost = () => offset("saturationBoost", 0);
+        const styleScrollbars = () => !!ctx.option("styleScrollbars", false);
+        const signature = () => [hueShift(), saturationBoost(), styleScrollbars()].join("|");
+
         const applyVars = color => {
             const { hue, saturation, lightness } = hexToHSL(color);
+            const h = (hue + hueShift()) % 360;
+            const s = Math.min(100, Math.max(0, saturation + saturationBoost()));
             ctx.css(
                 VARS_ID,
                 ":root {\n" +
-                    "    --theme-h: " + hue + ";\n" +
-                    "    --theme-s: " + saturation + "%;\n" +
+                    "    --theme-h: " + h + ";\n" +
+                    "    --theme-s: " + s + "%;\n" +
                     "    --theme-l: " + lightness + "%;\n" +
                     "}"
             );
+            if (styleScrollbars()) {
+                ctx.css(
+                    SCROLL_ID,
+                    [
+                        "::-webkit-scrollbar-thumb{background:hsl(var(--theme-h) 12% 45%);border-radius:4px}",
+                        "::-webkit-scrollbar-thumb:hover{background:hsl(var(--theme-h) 14% 52%)}",
+                        "::selection{background:hsl(var(--theme-h) 60% 50%)}"
+                    ].join("\n")
+                );
+            } else {
+                ctx.removeCss(SCROLL_ID);
+            }
         };
 
         const applyColor = color => {
             appliedColor = color;
+            appliedSignature = signature();
             applyVars(color);
         };
 
@@ -164,14 +193,17 @@ module.exports = {
         applyColor(normalizeColor(ctx.option("color", DEFAULT_COLOR)));
         void buildOverridesOnce();
 
-        // The settings window can change the colour while Discord runs.
+        // The settings window can change the colour or the offsets while Discord runs.
         const timer = setInterval(() => {
             const next = normalizeColor(ctx.option("color", DEFAULT_COLOR));
-            if (next !== appliedColor) {
-                ctx.log("clientTheme: colour changed to", next);
-                applyColor(next);
-                if (!overridesReady) void buildOverridesOnce();
-            }
+            const changedColor = next !== appliedColor;
+            const changedOffsets = signature() !== appliedSignature;
+            if (!changedColor && !changedOffsets) return;
+
+            if (changedColor) ctx.log("clientTheme: colour changed to", next);
+            else ctx.log("clientTheme: colour offsets changed");
+            applyColor(next);
+            if (!overridesReady) void buildOverridesOnce();
         }, 2000);
 
         return () => {
@@ -179,6 +211,7 @@ module.exports = {
             clearInterval(timer);
             ctx.removeCss(VARS_ID);
             ctx.removeCss(OVERRIDES_ID);
+            ctx.removeCss(SCROLL_ID);
         };
     }
 };

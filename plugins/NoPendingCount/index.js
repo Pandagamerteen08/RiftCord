@@ -15,6 +15,14 @@
  * The message requests badge is hidden with CSS instead of forcing the count
  * to 0, so Discord keeps the tab visible when you have no requests. That is
  * one small improvement over Vencord, which has to add a second patch for it.
+ *
+ * Extra over Vencord:
+ *   - `friendCountCap` (0 = hide; N > 0 = show at most N): keep a number but
+ *     never let it climb past N.
+ *   - `dimMessageBadge` (off): dim the message requests badge instead of
+ *     hiding it, so the tab keeps its shape.
+ *   - `consoleHelper` (on): `RiftCord.noPendingCount.status()` in DevTools
+ *     names what is hidden; removed again on stop.
  */
 
 function logOnce(ctx, key, text) {
@@ -34,6 +42,11 @@ module.exports = {
         const hideFriends = () => !!ctx.option("hideFriendRequestsCount", true);
         const hideMessages = () => !!ctx.option("hideMessageRequestsCount", true);
         const hideOffers = () => !!ctx.option("hidePremiumOffersCount", true);
+        const cap = () => {
+            const number = Number(ctx.option("friendCountCap", 0));
+            return Number.isFinite(number) && number > 0 ? Math.min(99, Math.floor(number)) : 0;
+        };
+        const dimBadge = () => !!ctx.option("dimMessageBadge", false);
 
         // Friend requests: the store function the top-left badge reads.
         if (hideFriends()) {
@@ -41,8 +54,14 @@ module.exports = {
                 () => ctx.webpack.findByProps("getPendingCount"),
                 store => {
                     try {
-                        ctx.patch(store, "getPendingCount", { instead: () => 0 });
-                        ctx.log("pending friend request count hidden");
+                        ctx.patch(store, "getPendingCount", {
+                            instead(args, original) {
+                                const real = Number(original()) || 0;
+                                const limit = cap();
+                                return limit > 0 ? Math.min(real, limit) : 0;
+                            }
+                        });
+                        ctx.log("pending friend request count hidden" + (cap() > 0 ? " above " + cap() : ""));
                     } catch (error) {
                         ctx.log("noPendingCount: cannot patch getPendingCount:", String(error));
                     }
@@ -77,20 +96,46 @@ module.exports = {
             );
         }
 
-        // Message requests: hide the badge, keep the tab and its badge logic.
+        // Message requests: hide or dim the badge, keep the tab and its logic.
         if (hideMessages()) {
+            const styling = dimBadge() ? "opacity:.35!important" : "display:none!important";
             ctx.css(
                 "noPendingCount",
                 [
                     '[class*="messageRequests"] [class*="numberBadge"],',
                     '[class*="messageRequests"] [class*="badge"],',
                     '[class*="messageRequests"] [class*="mention"]',
-                    "{display:none!important}"
+                    "{" + styling + "}"
                 ].join("")
             );
-            ctx.log("pending message request badge hidden");
+            ctx.log("pending message request badge " + (dimBadge() ? "dimmed" : "hidden"));
         }
 
-        return () => ctx.removeCss("noPendingCount");
+        // Console helper: a quick look at what this plugin is doing.
+        let helper = null;
+        if (ctx.option("consoleHelper", true)) {
+            helper = {
+                status() {
+                    return {
+                        friends: hideFriends() ? (cap() > 0 ? "max " + cap() : "hidden") : "shown",
+                        messages: hideMessages() ? (dimBadge() ? "dimmed" : "hidden") : "shown",
+                        offers: hideOffers() ? "hidden when the build allows" : "shown"
+                    };
+                }
+            };
+            try {
+                globalThis.RiftCord = globalThis.RiftCord || {};
+                globalThis.RiftCord.noPendingCount = helper;
+            } catch {
+                helper = null;
+            }
+        }
+
+        return () => {
+            ctx.removeCss("noPendingCount");
+            if (helper && globalThis.RiftCord && globalThis.RiftCord.noPendingCount === helper) {
+                delete globalThis.RiftCord.noPendingCount;
+            }
+        };
     }
 };

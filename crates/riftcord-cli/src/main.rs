@@ -6,8 +6,11 @@
 //   RiftCordInstaller status          show what is installed where
 //   RiftCordInstaller import          copy Vencord settings into RiftCord
 //   RiftCordInstaller preset          list or apply a preset
+//   RiftCordInstaller gui             open the installer window (no arguments does the same on Windows)
 //   RiftCordInstaller path            print the RiftCord data folder
 //   RiftCordInstaller version         print the RiftCord version
+
+mod gui;
 
 use std::env;
 use std::process::ExitCode;
@@ -20,6 +23,7 @@ RiftCord - a Discord client mod that is built to survive Discord's move to Rust
 Usage: RiftCordInstaller <command> [options]
 
 Commands:
+  gui                          Open the installer window (install or uninstall)
   doctor                       Show Discord installs, state and data folder
   install [options]            Load RiftCord into Discord
   uninstall [options]          Remove RiftCord and restore Discord
@@ -50,7 +54,10 @@ preset options:
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
-    let command = args.first().map(String::as_str).unwrap_or("help");
+    // A double click on RiftCordInstaller.exe has no arguments. On Windows that
+    // opens the window; other systems have no window, so they get the help.
+    let default_command = if cfg!(windows) { "gui" } else { "help" };
+    let command = args.first().map(String::as_str).unwrap_or(default_command);
     let rest = if args.is_empty() { &args[..] } else { &args[1..] };
 
     let result = match command {
@@ -66,6 +73,7 @@ fn main() -> ExitCode {
             println!("{}", paths::data_dir().display());
             Ok(())
         }
+        "gui" => gui::run(),
         "doctor" => doctor(),
         "status" => status(),
         "install" => run_install(rest),

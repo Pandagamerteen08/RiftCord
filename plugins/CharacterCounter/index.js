@@ -5,6 +5,9 @@
  *
  * Vencord adds its counter inside Discord's chat input React tree. RiftCord
  * puts a small box next to the same input and follows it with DOM events.
+ *
+ * Extra, not in Vencord: options showPercentage, visibleFrom and showSummary,
+ * and a tooltip on the counter with the word, line and character count.
  */
 
 const MAX_WITH_NITRO = 4000; // Discord's higher limit for premium users
@@ -18,6 +21,9 @@ module.exports = {
 
     start(ctx) {
         const colorEffects = () => !!ctx.option("colorEffects", true);
+        const showPercentage = () => !!ctx.option("showPercentage", false);
+        const visibleFrom = () => Math.max(0, Number(ctx.option("visibleFrom", 0)) || 0);
+        const showSummary = () => ctx.option("showSummary", true) !== false;
 
         ctx.css(
             "characterCounter",
@@ -66,10 +72,21 @@ module.exports = {
             return "var(--red-360)";
         }
 
+        function summaryOf(text, percentage) {
+            const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+            const lines = text.split("\n").length;
+            return (
+                words + (words === 1 ? " word, " : " words, ") +
+                lines + (lines === 1 ? " line, " : " lines, ") +
+                text.length + (text.length === 1 ? " character" : " characters") +
+                " (" + Math.round(percentage) + "%)"
+            );
+        }
+
         function paint() {
             const text = textOf(editor);
             if (!counter) return;
-            if (!text.length) {
+            if (!text.length || text.length < visibleFrom()) {
                 counter.textContent = "";
                 counter.style.display = "none";
                 return;
@@ -86,6 +103,8 @@ module.exports = {
             counter.style.display = "";
             counter.style.color = colourFor(percentage);
             counter.textContent = "";
+            if (showSummary()) counter.title = summaryOf(text, percentage);
+            else counter.removeAttribute("title");
 
             if (selected > 0) {
                 const part = document.createElement("span");
@@ -94,6 +113,7 @@ module.exports = {
                 counter.append(part, "/");
             }
             counter.append(String(text.length) + "/" + String(max));
+            if (showPercentage()) counter.append(" (" + Math.round(percentage) + "%)");
         }
 
         /** Attach the box to the current chat input, or move it there. */

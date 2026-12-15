@@ -4,7 +4,9 @@
 // Vencord adds a "Search Image" submenu to Discord's image and message menus.
 // RiftCord cannot add menu items, so a right-click on a picture opens a small
 // RiftCord panel with the same engines. The engines and URLs are Vencord's.
-// No setting in Vencord, so none here.
+// No setting in Vencord, so none there; RiftCord adds its own:
+//   excludeEngines - comma list of engines to leave out (default empty)
+//   copyUrlItem    - show a "Copy image URL" row first (default on)
 
 const ENGINES = {
     Google: "https://lens.google.com/uploadbyurl?url=",
@@ -18,16 +20,36 @@ const ENGINES = {
 
 const PANEL_ID = "riftcord-menu-reverseImageSearch";
 
+let panelCleanup = null;
+
 function closePanel() {
+    if (panelCleanup) {
+        const cleanup = panelCleanup;
+        panelCleanup = null;
+        cleanup();
+    }
     const old = document.getElementById(PANEL_ID);
     if (old) old.remove();
+}
+
+/** Copy text to the clipboard. Returns false when the browser says no. */
+function copyText(text) {
+    try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text);
+            return true;
+        }
+    } catch {
+        // The caller logs it.
+    }
+    return false;
 }
 
 function openInBrowser(url) {
     window.open(url, "_blank", "noopener,noreferrer");
 }
 
-function showPanel(items, x, y) {
+function showPanel(ctx, items, x, y) {
     closePanel();
 
     const box = document.createElement("div");
@@ -45,7 +67,13 @@ function showPanel(items, x, y) {
         row.className = "riftcord-image-item";
         row.textContent = item.label;
         row.addEventListener("click", () => {
-            for (const url of item.urls) openInBrowser(url);
+            if (item.copy) {
+                // RiftCord extra: copy the picture address instead of opening a search.
+                if (copyText(item.copy)) ctx.log("reverseImageSearch: copied", item.copy);
+                else ctx.log("reverseImageSearch: clipboard refused, image is", item.copy);
+            } else {
+                for (const url of item.urls) openInBrowser(url);
+            }
             closePanel();
         });
         box.appendChild(row);
@@ -58,18 +86,17 @@ function showPanel(items, x, y) {
     box.style.top = Math.max(6, Math.min(y, window.innerHeight - rect.height - 6)) + "px";
 
     const away = event => {
-        if (!box.contains(event.target)) {
-            closePanel();
-            document.removeEventListener("mousedown", away, true);
-        }
+        if (!box.contains(event.target)) closePanel();
     };
     const escape = event => {
-        if (event.key === "Escape") {
-            closePanel();
-            document.removeEventListener("keydown", escape, true);
-        }
+        if (event.key === "Escape") closePanel();
+    };
+    panelCleanup = () => {
+        document.removeEventListener("mousedown", away, true);
+        document.removeEventListener("keydown", escape, true);
     };
     setTimeout(() => {
+        if (document.getElementById(PANEL_ID) !== box) return;
         document.addEventListener("mousedown", away, true);
         document.addEventListener("keydown", escape, true);
     }, 0);
@@ -114,18 +141,31 @@ module.exports = {
             if (!src) return;
 
             const encoded = encodeURIComponent(src);
-            const items = Object.keys(ENGINES).map(engine => ({
+            const exclude = String(ctx.option("excludeEngines", "") || "")
+                .split(/[,\s]+/)
+                .map(name => name.toLowerCase())
+                .filter(Boolean);
+            const wanted = Object.keys(ENGINES).filter(engine => !exclude.includes(engine.toLowerCase()));
+            if (wanted.length === 0) {
+                ctx.log("reverseImageSearch: every engine is excluded, nothing to show");
+                return;
+            }
+
+            const items = wanted.map(engine => ({
                 label: engine,
                 urls: [ENGINES[engine] + encoded]
             }));
             items.push({
                 label: "All",
-                urls: Object.keys(ENGINES).map(engine => ENGINES[engine] + encoded)
+                urls: wanted.map(engine => ENGINES[engine] + encoded)
             });
+            if (ctx.option("copyUrlItem", true)) {
+                items.unshift({ label: "Copy image URL", urls: [], copy: src });
+            }
 
             event.preventDefault();
             event.stopPropagation();
-            showPanel(items, event.clientX, event.clientY);
+            showPanel(ctx, items, event.clientX, event.clientY);
         };
 
         document.addEventListener("contextmenu", onContextMenu, true);

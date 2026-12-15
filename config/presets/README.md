@@ -31,8 +31,8 @@ computer that has no copy of this repository:
 
 ```sh
 RiftCordInstaller preset list                 # what is available
-RiftCordInstaller preset apply vencord        # write the values
-RiftCordInstaller preset apply vencord --dry-run
+RiftCordInstaller preset apply standard       # write the values
+RiftCordInstaller preset apply standard --dry-run
 RiftCordInstaller preset apply --from my.json
 ```
 
@@ -44,7 +44,7 @@ at once; a changed plugin option is read the next time its plugin starts.
 | Name | What it does |
 | --- | --- |
 | `minimal` | Quiet features only: themes and quick CSS, no logging, no badges |
-| `vencord` | The switches a typical Vencord install has, so an import feels normal |
+| `standard` | The everyday set: themes, quick CSS and the popular plugins |
 | `full` | Every plugin on, for trying the whole set |
 
 ## Your own presets

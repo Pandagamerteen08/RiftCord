@@ -8,6 +8,10 @@
  * source, but those two methods can be replaced on the object that holds
  * them: the channel class prototype, or the channel store. A channel that
  * picks its own view still wins, because Discord asks the store first.
+ *
+ * RiftCord extras (not in Vencord): `strictRange` keeps a bad setting value
+ * inside the layout and sort values Discord knows, `logPatched` controls the
+ * log line, and window.RiftCord.overrideForumDefaults shows what is in use.
  */
 
 module.exports = {
@@ -17,10 +21,21 @@ module.exports = {
     authors: ["Inbestigator"],
 
     start(ctx) {
+        const strictRange = () => !!ctx.option("strictRange", true);
+        const logPatched = () => !!ctx.option("logPatched", true);
+
         // 1 = List, 2 = Gallery.
-        const layout = () => Number(ctx.option("defaultLayout", 1));
+        const layout = () => {
+            const value = Number(ctx.option("defaultLayout", 1));
+            if (!strictRange()) return value;
+            return value === 2 ? 2 : 1;
+        };
         // 0 = Recently Active, 1 = Date Posted.
-        const sortOrder = () => Number(ctx.option("defaultSortOrder", 0));
+        const sortOrder = () => {
+            const value = Number(ctx.option("defaultSortOrder", 0));
+            if (!strictRange()) return value;
+            return value === 1 ? 1 : 0;
+        };
 
         let patched = 0;
 
@@ -41,7 +56,7 @@ module.exports = {
             }
             if (done) {
                 patched++;
-                ctx.log("forum defaults patched on", label);
+                if (logPatched()) ctx.log("forum defaults patched on", label);
             }
         }
 
@@ -71,6 +86,19 @@ module.exports = {
             }
         );
 
-        return () => stop();
+        // Console helper: what is in use right now. Removed again on stop.
+        const helper = {
+            layout: () => layout(),
+            sortOrder: () => sortOrder()
+        };
+        window.RiftCord = window.RiftCord || {};
+        window.RiftCord.overrideForumDefaults = helper;
+
+        return () => {
+            stop();
+            if (window.RiftCord && window.RiftCord.overrideForumDefaults === helper) {
+                delete window.RiftCord.overrideForumDefaults;
+            }
+        };
     }
 };

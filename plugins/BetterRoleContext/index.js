@@ -12,6 +12,10 @@
  * "role-<id>"), an element with data-role-id, or text that matches one role
  * name in the current server exactly. The first two are exact; the name match
  * is a fallback and says so in the log.
+ *
+ * RiftCord extras (not in Vencord): a colour swatch at the top of the menu,
+ * the option `showMemberCount` to show how many members have the role, and
+ * the option `copyMention` to add a "Copy role mention" row.
  */
 
 const MENU_ID = "riftcord-role-context";
@@ -72,6 +76,15 @@ function roleFromNode(ctx, node) {
     return null;
 }
 
+function memberCount(guild, roleId) {
+    try {
+        const members = guild && guild.members ? Object.values(guild.members) : [];
+        return members.filter(member => Array.isArray(member.roles) && member.roles.includes(roleId)).length;
+    } catch {
+        return 0;
+    }
+}
+
 function copyText(ctx, text, what) {
     try {
         navigator.clipboard.writeText(text);
@@ -89,6 +102,9 @@ module.exports = {
 
     start(ctx) {
         const fileFormat = () => String(ctx.option("roleIconFileFormat", "png"));
+        // RiftCord extras.
+        const showMemberCount = () => !!ctx.option("showMemberCount", false);
+        const copyMention = () => !!ctx.option("copyMention", false);
 
         let menu = null;
 
@@ -122,7 +138,25 @@ module.exports = {
 
             menu = document.createElement("div");
             menu.id = MENU_ID;
+
+            // RiftCord extra: a small bar that shows the role colour.
+            const swatch = document.createElement("div");
+            swatch.className = "riftcord-role-swatch";
+            swatch.style.background = role.colorString || "transparent";
+            swatch.title = role.colorString ? `role colour ${role.colorString}` : "no colour set";
+            menu.appendChild(swatch);
+
             menu.appendChild(item("Copy role name", () => copyText(ctx, role.name, "role name")));
+
+            if (copyMention()) {
+                menu.appendChild(item("Copy role mention", () => copyText(ctx, `<@&${role.id}>`, "role mention")));
+            }
+
+            if (showMemberCount()) {
+                const store = findGuildStore(ctx);
+                const guild = store ? store.getGuild(role.guild) : null;
+                menu.appendChild(item(`Members with this role: ${memberCount(guild, role.id)}`, () => {}));
+            }
 
             if (role.colorString) {
                 menu.appendChild(item(`Copy role colour (${role.colorString})`, () => copyText(ctx, role.colorString, "role colour")));
@@ -181,6 +215,7 @@ module.exports = {
                 `#${MENU_ID}{position:fixed;z-index:2147483001;min-width:210px;padding:6px;`,
                 "background:#111214;border:1px solid #2b2d31;border-radius:8px;",
                 "box-shadow:0 8px 24px rgba(0,0,0,.45);font:14px/1.3 system-ui,sans-serif;color:#dbdee1}",
+                ".riftcord-role-swatch{height:8px;border-radius:4px;margin:0 4px 5px 4px;border:1px solid #2b2d31}",
                 ".riftcord-role-item{padding:6px 10px;border-radius:4px;cursor:pointer;white-space:nowrap}",
                 ".riftcord-role-item:hover{background:#5865f2;color:#fff}"
             ].join("")

@@ -137,11 +137,23 @@ function openSettingsWindow() {
 
 let pluginIndex = [];
 
+/** The option catalogue the settings window draws controls from. */
+function readOptions() {
+    try {
+        const text = fs.readFileSync(path.join(DATA, "runtime", "options.json"), "utf8");
+        const parsed = JSON.parse(text);
+        return (parsed && parsed.plugins) || {};
+    } catch {
+        return {};
+    }
+}
+
 ipcMain.handle("riftcord:panel-state", () => ({
     dataDir: DATA,
     version: process.env.RIFTCORD_VERSION || "0.1.0",
     safeMode,
     plugins: pluginIndex,
+    options: readOptions(),
     store: settings.store
 }));
 
@@ -152,6 +164,15 @@ ipcMain.handle("riftcord:describe-plugins", (event, list) => {
 
 ipcMain.handle("riftcord:set-plugin", (event, name, enabled) => {
     const ok = settings.setEnabled(name, enabled);
+    for (const win of BrowserWindow.getAllWindows()) {
+        if (win.isDestroyed() || win === panelWindow) continue;
+        win.webContents.send("riftcord:settings-changed", settings.store);
+    }
+    return ok;
+});
+
+ipcMain.handle("riftcord:set-option", (event, name, key, value) => {
+    const ok = settings.setOption(name, key, value);
     for (const win of BrowserWindow.getAllWindows()) {
         if (win.isDestroyed() || win === panelWindow) continue;
         win.webContents.send("riftcord:settings-changed", settings.store);

@@ -7,6 +7,12 @@
  * come first. RiftCord cannot rewrite source, so it patches the emoji search
  * itself: Discord's own search result array is put in order before Discord
  * draws it.
+ *
+ * Extra, not in Vencord:
+ *   * `alphabeticalFavorites` - sort the favorites by name among themselves
+ *   * `maxFavorites` - move only the first N favorites (0 = all)
+ *   * `logChanges` - log each search that was reordered
+ *   * RiftCord.favEmojiFirst.stats() / .sort(list) - see and test the order
  */
 
 module.exports = {
@@ -34,19 +40,59 @@ module.exports = {
             }
         }
 
+        const alphabetical = () => !!ctx.option("alphabeticalFavorites", false);
+        const logChanges = () => !!ctx.option("logChanges", false);
+        const maxFavorites = () => {
+            const value = Number(ctx.option("maxFavorites", 0));
+            if (!Number.isFinite(value) || value <= 0) return 0;
+            return Math.min(100, Math.floor(value));
+        };
+
+        const stats = { sorts: 0, moved: 0 };
+
+        function nameOf(emoji) {
+            const raw = emoji && (emoji.uniqueName || emoji.name || emoji.allNamesString || "");
+            return String(raw).replace(/^:|:$/g, "").toLowerCase();
+        }
+
         /** Favorites first. The order inside each group does not change. */
         function sortFavorites(array) {
             const context = favoriteContext();
             if (!context || !Array.isArray(array) || array.length < 2) return array;
 
             const favorite = [];
-            const other = [];
             for (const emoji of array) {
-                (isFavorite(context, emoji) ? favorite : other).push(emoji);
+                if (isFavorite(context, emoji)) favorite.push(emoji);
             }
             if (favorite.length === 0) return array;
-            return favorite.concat(other);
+
+            const ordered = alphabetical()
+                ? favorite.slice().sort((a, b) => nameOf(a).localeCompare(nameOf(b)))
+                : favorite;
+            const limit = maxFavorites();
+            const promoted = limit > 0 ? ordered.slice(0, limit) : ordered;
+
+            const promotedSet = new Set(promoted);
+            const tail = [];
+            for (const emoji of array) {
+                if (!promotedSet.has(emoji)) tail.push(emoji);
+            }
+
+            stats.sorts++;
+            stats.moved = promoted.length;
+            if (logChanges()) {
+                ctx.log("favEmojiFirst: moved", promoted.length, "of", favorite.length, "favorites forward");
+            }
+            return promoted.concat(tail);
         }
+
+        // Extra: a small DevTools helper to see the counts and test a list.
+        const helper = {
+            stats: () => ({ sorts: stats.sorts, moved: stats.moved }),
+            sort: list => sortFavorites(list)
+        };
+        window.RiftCord = window.RiftCord || {};
+        window.RiftCord.favEmojiFirst = helper;
 
         ctx.waitFor(
             () => {
@@ -78,5 +124,11 @@ module.exports = {
                 onTimeout: () => ctx.log("favEmojiFirst: emoji autocomplete not found, plugin stays off")
             }
         );
+
+        return () => {
+            if (window.RiftCord && window.RiftCord.favEmojiFirst === helper) {
+                delete window.RiftCord.favEmojiFirst;
+            }
+        };
     }
 };
