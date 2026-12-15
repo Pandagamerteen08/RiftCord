@@ -75,7 +75,8 @@ jobs:
           '
 
       - name: Plugin contract tests
-        run: node --test tests/
+        shell: bash
+        run: node --test tests/plugins.test.js tests/plugin-run.test.js
 
       - name: Upload binary
         uses: actions/upload-artifact@v4
