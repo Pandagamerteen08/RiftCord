@@ -13,7 +13,7 @@ RiftCord is free software under the GPL-3.0-or-later licence.
 * Loads plugins and applies changes while Discord runs.
 * Built-in features: `quickCss`, `themes`, `enableDevtools`,
   `disableBackgroundOptimization`, `winCtrlQ`.
-* 24 ported Vencord plugins in `plugins/`, one folder each. See
+* 161 ported Vencord plugins in `plugins/`, one folder each. See
   [docs/NAMES.md](docs/NAMES.md) for the name of every one.
 * Opens a settings window with plugin switches.
 * Imports plugin switches from Vencord, Equicord or Vesktop.
@@ -28,7 +28,10 @@ plugins, theme import and portable packages - is in
 ## Not done yet
 
 * Phoenix mode. The POST/PUT proxy and the in-process hooks come next.
-* The rest of the Vencord plugins. See [docs/PARITY.md](docs/PARITY.md).
+* A run in Discord for each port. All 161 plugins are in `plugins/` and load,
+  but each one was written from Vencord's source and not yet seen working in
+  the app. See [docs/PARITY.md](docs/PARITY.md).
+* Plugin option controls in the settings window.
 * Plugin install from a list inside the settings window.
 
 ## Plugins

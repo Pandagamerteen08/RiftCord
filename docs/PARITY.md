@@ -3,178 +3,184 @@
 Every folder in Vencord's `src/plugins` (170 on 2026-12-14) is listed here.
 The stage column says when RiftCord gets it.
 
-* **Shipped** - in this repository and working.
-* **Next** - batch 2, the plugins people turn on first.
-* **Later** - batch 3 and after.
+* **Shipped** - in this repository. The stage also names the folder.
 * **Skip** - a web-only plugin. The desktop build has no use for it.
 
-Batch 1 shipped 24 plugins. Each one is a folder under `plugins/`, and the
-pair of names (folder name and settings id) is in [NAMES.md](NAMES.md).
+All 161 desktop plugins are shipped. Each one is a folder under `plugins/`, and
+the pair of names (folder name and settings id) is in [NAMES.md](NAMES.md).
+
+A port is a RiftCord plugin with Vencord's behaviour and Vencord's settings
+keys. It is not a copy of Vencord's code: every port was rewritten for this
+runtime. Each ported plugin file starts with a line that names the Vencord
+plugin it came from. What a port leaves out is listed in its own report and in
+`docs/PARITY.md` no further than a one-line stage, so the honest position is
+this: every plugin is here and loads, and each one needs a run in Discord
+before it can be called working.
 
 Core features that Vencord keeps outside the plugin folders are tracked at the
 end of this file.
 
 | Plugin | Stage |
 | --- | --- |
-| accountPanelServerProfile | Later |
-| addAttachments | Later |
-| alwaysAnimate | Later |
-| alwaysExpandRoles | Later |
-| alwaysTrust | Later |
-| anonymiseFileNames | Later |
+| accountPanelServerProfile | Shipped (`AccountPanelServerProfile`) |
+| addAttachments | Shipped (`AddAttachments`) |
+| alwaysAnimate | Shipped (`AlwaysAnimate`) |
+| alwaysExpandRoles | Shipped (`AlwaysExpandRoles`) |
+| alwaysTrust | Shipped (`AlwaysTrust`) |
+| anonymiseFileNames | Shipped (`AnonymiseFileNames`) |
 | arRPC.web | Skip (web) |
 | autoDndWhilePlaying.discordDesktop | Shipped (`AutoDndWhilePlaying`) |
 | betterFolders | Shipped (`BetterFolders`) |
-| betterGifAltText | Later |
-| betterGifPicker | Later |
-| betterRoleContext | Later |
-| betterRoleDot | Later |
-| betterSearch | Later |
-| betterSessions | Later |
-| betterSettings | Later |
-| betterUploadButton | Later |
-| betterYoutubeEmbeds.desktop | Later |
-| biggerStreamPreview | Later |
-| blurNsfw | Later |
+| betterGifAltText | Shipped (`BetterGifAltText`) |
+| betterGifPicker | Shipped (`BetterGifPicker`) |
+| betterRoleContext | Shipped (`BetterRoleContext`) |
+| betterRoleDot | Shipped (`BetterRoleDot`) |
+| betterSearch | Shipped (`BetterSearch`) |
+| betterSessions | Shipped (`BetterSessions`) |
+| betterSettings | Shipped (`BetterSettings`) |
+| betterUploadButton | Shipped (`BetterUploadButton`) |
+| betterYoutubeEmbeds.desktop | Shipped (`BetterYoutubeEmbeds`) |
+| biggerStreamPreview | Shipped (`BiggerStreamPreview`) |
+| blurNsfw | Shipped (`BlurNsfw`) |
 | callTimer | Shipped (`CallTimer`) |
-| characterCounter | Later |
-| clearURLs | Later |
+| characterCounter | Shipped (`CharacterCounter`) |
+| clearURLs | Shipped (`ClearURLs`) |
 | clientTheme | Shipped (`ClientTheme`) |
-| colorSighted | Later |
-| consoleJanitor | Later |
-| consoleShortcuts | Later |
-| copyEmojiMarkdown | Later |
-| copyFileContents | Later |
-| copyUserURLs | Later |
-| crashHandler | Later |
-| customCommands | Later |
-| customIdle | Later |
-| customRPC | Later |
-| dearrow | Later |
-| decor | Later |
-| devCompanion.dev | Later |
-| directFileDownload.desktop | Later |
-| disableCallIdle | Later |
-| dontRoundMyTimestamps | Later |
-| editUsers | Later |
-| experiments | Later |
-| expressionManager | Later |
-| f8break | Later |
+| colorSighted | Shipped (`ColorSighted`) |
+| consoleJanitor | Shipped (`ConsoleJanitor`) |
+| consoleShortcuts | Shipped (`ConsoleShortcuts`) |
+| copyEmojiMarkdown | Shipped (`CopyEmojiMarkdown`) |
+| copyFileContents | Shipped (`CopyFileContents`) |
+| copyUserURLs | Shipped (`CopyUserURLs`) |
+| crashHandler | Shipped (`CrashHandler`) |
+| customCommands | Shipped (`CustomCommands`) |
+| customIdle | Shipped (`CustomIdle`) |
+| customRPC | Shipped (`CustomRPC`) |
+| dearrow | Shipped (`Dearrow`) |
+| decor | Shipped (`Decor`) |
+| devCompanion.dev | Shipped (`DevCompanion`) |
+| directFileDownload.desktop | Shipped (`DirectFileDownload`) |
+| disableCallIdle | Shipped (`DisableCallIdle`) |
+| dontRoundMyTimestamps | Shipped (`DontRoundMyTimestamps`) |
+| editUsers | Shipped (`EditUsers`) |
+| experiments | Shipped (`Experiments`) |
+| expressionManager | Shipped (`ExpressionManager`) |
+| f8break | Shipped (`F8Break`) |
 | fakeNitro | Shipped (`FakeNitro`) |
-| fakeProfileThemes | Later |
-| favEmojiFirst | Later |
-| fixCodeblockGap | Later |
-| fixImagesQuality | Later |
-| fixSpotifyEmbeds.desktop | Later |
-| forceOwnerCrown | Later |
-| friendInvites | Later |
-| fullSearchContext | Later |
-| gameActivityToggle | Later |
-| gifPaste | Later |
-| gifProviderSwitcher | Later |
-| greetStickerPicker | Later |
-| hideAttachments | Later |
-| iLoveSpam | Later |
-| ignoreActivities | Later |
-| imageFilename | Later |
-| imageLink | Later |
-| imageZoom | Next |
-| implicitRelationships | Later |
-| ircColors | Later |
-| jumpToTop | Later |
-| keepCurrentChannel | Later |
-| loadingQuotes | Later |
-| memberCount | Next |
-| mentionAvatars | Later |
-| messageClickActions | Later |
-| messageLatency | Later |
+| fakeProfileThemes | Shipped (`FakeProfileThemes`) |
+| favEmojiFirst | Shipped (`FavEmojiFirst`) |
+| fixCodeblockGap | Shipped (`FixCodeblockGap`) |
+| fixImagesQuality | Shipped (`FixImagesQuality`) |
+| fixSpotifyEmbeds.desktop | Shipped (`FixSpotifyEmbeds`) |
+| forceOwnerCrown | Shipped (`ForceOwnerCrown`) |
+| friendInvites | Shipped (`FriendInvites`) |
+| fullSearchContext | Shipped (`FullSearchContext`) |
+| gameActivityToggle | Shipped (`GameActivityToggle`) |
+| gifPaste | Shipped (`GifPaste`) |
+| gifProviderSwitcher | Shipped (`GifProviderSwitcher`) |
+| greetStickerPicker | Shipped (`GreetStickerPicker`) |
+| hideAttachments | Shipped (`HideAttachments`) |
+| iLoveSpam | Shipped (`ILoveSpam`) |
+| ignoreActivities | Shipped (`IgnoreActivities`) |
+| imageFilename | Shipped (`ImageFilename`) |
+| imageLink | Shipped (`ImageLink`) |
+| imageZoom | Shipped (`ImageZoom`) |
+| implicitRelationships | Shipped (`ImplicitRelationships`) |
+| ircColors | Shipped (`IrcColors`) |
+| jumpToTop | Shipped (`JumpToTop`) |
+| keepCurrentChannel | Shipped (`KeepCurrentChannel`) |
+| loadingQuotes | Shipped (`LoadingQuotes`) |
+| memberCount | Shipped (`MemberCount`) |
+| mentionAvatars | Shipped (`MentionAvatars`) |
+| messageClickActions | Shipped (`MessageClickActions`) |
+| messageLatency | Shipped (`MessageLatency`) |
 | messageLinkEmbeds | Shipped (`MessageLinkPreview`) |
 | messageLogger | Shipped (`MessageLogger`) |
-| moreQuickReactions | Later |
-| musicRichPresence | Later |
-| mutedServersActivityBadge | Later |
-| mutualGroupDMs | Later |
-| newGuildSettings | Later |
-| noBlockedMessages | Later |
+| moreQuickReactions | Shipped (`MoreQuickReactions`) |
+| musicRichPresence | Shipped (`MusicRichPresence`) |
+| mutedServersActivityBadge | Shipped (`MutedServersActivityBadge`) |
+| mutualGroupDMs | Shipped (`MutualGroupDMs`) |
+| newGuildSettings | Shipped (`NewGuildSettings`) |
+| noBlockedMessages | Shipped (`NoBlockedMessages`) |
 | noDeepLinks.web | Skip (web) |
-| noDevtoolsWarning | Later |
-| noF1 | Later |
-| noMaskedUrlPaste | Later |
-| noMiddleClickPaste | Later |
-| noMosaic | Later |
-| noOnboardingDelay | Later |
-| noPendingCount | Later |
-| noProfileThemes | Later |
+| noDevtoolsWarning | Shipped (`NoDevtoolsWarning`) |
+| noF1 | Shipped (`NoF1`) |
+| noMaskedUrlPaste | Shipped (`NoMaskedUrlPaste`) |
+| noMiddleClickPaste | Shipped (`NoMiddleClickPaste`) |
+| noMosaic | Shipped (`NoMosaic`) |
+| noOnboardingDelay | Shipped (`NoOnboardingDelay`) |
+| noPendingCount | Shipped (`NoPendingCount`) |
+| noProfileThemes | Shipped (`NoProfileThemes`) |
 | noReplyMention | Shipped (`NoReplyMention`) |
-| noServerEmojis | Later |
-| noSystemBadge.discordDesktop | Later |
-| noTypingAnimation | Later |
-| noUnblockToJump | Later |
-| notificationVolume | Later |
-| onePingPerDM | Later |
-| oneko | Later |
-| openInApp | Later |
-| overrideForumDefaults | Later |
-| pauseInvitesForever | Later |
-| permissionFreeWill | Later |
+| noServerEmojis | Shipped (`NoServerEmojis`) |
+| noSystemBadge.discordDesktop | Shipped (`NoSystemBadge`) |
+| noTypingAnimation | Shipped (`NoTypingAnimation`) |
+| noUnblockToJump | Shipped (`NoUnblockToJump`) |
+| notificationVolume | Shipped (`NotificationVolume`) |
+| onePingPerDM | Shipped (`OnePingPerDM`) |
+| oneko | Shipped (`Oneko`) |
+| openInApp | Shipped (`OpenInApp`) |
+| overrideForumDefaults | Shipped (`OverrideForumDefaults`) |
+| pauseInvitesForever | Shipped (`PauseInvitesForever`) |
+| permissionFreeWill | Shipped (`PermissionFreeWill`) |
 | permissionsViewer | Shipped (`PermissionViewer`) |
 | petpet | Shipped (`PetPet`) |
-| pictureInPicture | Later |
-| pinDms | Next |
-| plainFolderIcon | Later |
+| pictureInPicture | Shipped (`PictureInPicture`) |
+| pinDms | Shipped (`PinDms`) |
+| plainFolderIcon | Shipped (`PlainFolderIcon`) |
 | platformIndicators | Shipped (`PlatformIndicators`) |
-| previewMessage | Later |
-| quickMention | Later |
-| quickReply | Later |
-| reactErrorDecoder | Later |
-| readAllNotificationsButton | Later |
-| relationshipNotifier | Later |
-| replaceGoogleSearch | Later |
-| replyTimestamp | Later |
+| previewMessage | Shipped (`PreviewMessage`) |
+| quickMention | Shipped (`QuickMention`) |
+| quickReply | Shipped (`QuickReply`) |
+| reactErrorDecoder | Shipped (`ReactErrorDecoder`) |
+| readAllNotificationsButton | Shipped (`ReadAllNotificationsButton`) |
+| relationshipNotifier | Shipped (`RelationshipNotifier`) |
+| replaceGoogleSearch | Shipped (`ReplaceGoogleSearch`) |
+| replyTimestamp | Shipped (`ReplyTimestamp`) |
 | revealAllSpoilers | Shipped (`RevealAllSpoilers`) |
-| reverseImageSearch | Later |
-| reviewDB | Later |
-| roleColorEverywhere | Later |
-| secretRingTone | Later |
-| sendTimestamps | Later |
+| reverseImageSearch | Shipped (`ReverseImageSearch`) |
+| reviewDB | Shipped (`ReviewDB`) |
+| roleColorEverywhere | Shipped (`RoleColorEverywhere`) |
+| secretRingTone | Shipped (`SecretRingTone`) |
+| sendTimestamps | Shipped (`SendTimestamps`) |
 | serverInfo | Shipped (`ServerInfo`) |
 | serverListIndicators | Shipped (`ServerListIndicators`) |
-| shikiCodeblocks.desktop | Later |
-| showAllMessageButtons | Later |
-| showConnections | Later |
+| shikiCodeblocks.desktop | Shipped (`ShikiCodeblocks`) |
+| showAllMessageButtons | Shipped (`ShowAllMessageButtons`) |
+| showConnections | Shipped (`ShowConnections`) |
 | showHiddenChannels | Shipped (`HiddenChannels`) |
-| showHiddenThings | Later |
-| showMeYourName | Later |
-| showTimeoutDuration | Later |
-| silentMessageToggle | Later |
+| showHiddenThings | Shipped (`ShowHiddenThings`) |
+| showMeYourName | Shipped (`ShowMeYourName`) |
+| showTimeoutDuration | Shipped (`ShowTimeoutDuration`) |
+| silentMessageToggle | Shipped (`SilentMessageToggle`) |
 | silentTyping | Shipped (`SilentTyping`) |
-| sortFriendRequests | Later |
+| sortFriendRequests | Shipped (`SortFriendRequests`) |
 | spotifyControls | Shipped (`SpotifyControls`) |
-| spotifyCrack | Later |
-| spotifyShareCommands | Later |
-| startupTimings | Later |
-| stickerPaste | Later |
-| streamerModeOnStream | Later |
-| superReactionTweaks | Later |
-| textReplace | Later |
+| spotifyCrack | Shipped (`SpotifyCrack`) |
+| spotifyShareCommands | Shipped (`SpotifyShareCommands`) |
+| startupTimings | Shipped (`StartupTimings`) |
+| stickerPaste | Shipped (`StickerPaste`) |
+| streamerModeOnStream | Shipped (`StreamerModeOnStream`) |
+| superReactionTweaks | Shipped (`SuperReactionTweaks`) |
+| textReplace | Shipped (`TextReplace`) |
 | themeAttributes | Shipped (`ThemeAttributes`) |
 | translate | Shipped (`Translate`) |
 | typingIndicator | Shipped (`TypingIndicator`) |
-| typingTweaks | Later |
-| unindent | Later |
-| unlockedAvatarZoom | Later |
-| unsuppressEmbeds | Later |
-| userMessagesPronouns | Later |
+| typingTweaks | Shipped (`TypingTweaks`) |
+| unindent | Shipped (`Unindent`) |
+| unlockedAvatarZoom | Shipped (`UnlockedAvatarZoom`) |
+| unsuppressEmbeds | Shipped (`UnsuppressEmbeds`) |
+| userMessagesPronouns | Shipped (`UserMessagesPronouns`) |
 | userVoiceShow | Shipped (`VoiceChannelInProfile`) |
-| usrbg | Later |
-| validReply | Later |
-| validUser | Later |
-| vcDoubleClick | Later |
+| usrbg | Shipped (`USRBG`) |
+| validReply | Shipped (`ValidReply`) |
+| validUser | Shipped (`ValidUser`) |
+| vcDoubleClick | Shipped (`VcDoubleClick`) |
 | vcNarrator | Shipped (`VoiceChannelNarrator`) |
-| vencordToolbox | Later |
-| viewIcons | Next |
-| viewRaw | Later |
-| voiceDownload | Later |
+| vencordToolbox | Shipped (`VencordToolbox`) |
+| viewIcons | Shipped (`ViewIcons`) |
+| viewRaw | Shipped (`ViewRaw`) |
+| voiceDownload | Shipped (`VoiceDownload`) |
 | voiceMessages | Shipped (`VoiceMessages`) |
 | volumeBooster | Shipped (`VolumeBooster`) |
 | webContextMenus.web | Skip (web) |
@@ -182,8 +188,8 @@ end of this file.
 | webPWA.browser | Skip (web) |
 | webScreenShare.browser | Skip (web) |
 | webScreenShareFixes.web | Skip (web) |
-| whoReacted | Later |
-| xsOverlay | Later |
+| whoReacted | Shipped (`WhoReacted`) |
+| xsOverlay | Shipped (`XsOverlay`) |
 
 ## Core features
 

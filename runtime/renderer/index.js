@@ -156,10 +156,31 @@
         log("stopped", name);
     }
 
+    /**
+     * The settings entry for a plugin. Vencord renamed a few plugins, so an
+     * imported file can hold the old id; `aliases` covers that.
+     */
+    function settingsEntry(plugin) {
+        const pluginsById = (store && store.plugins) || {};
+        if (pluginsById[plugin.name]) return pluginsById[plugin.name];
+        for (const alias of plugin.aliases || []) {
+            if (pluginsById[alias]) return pluginsById[alias];
+        }
+        return null;
+    }
+
+    function isOn(plugin) {
+        if (native.isEnabled(plugin.name)) return true;
+        for (const alias of plugin.aliases || []) {
+            if (native.isEnabled(alias)) return true;
+        }
+        return false;
+    }
+
     function applySettings(next) {
         store = next && typeof next === "object" ? next : { plugins: {} };
         for (const plugin of plugins) {
-            const entry = (store.plugins && store.plugins[plugin.name]) || null;
+            const entry = settingsEntry(plugin);
             const enabled = !!(entry && entry.enabled);
             if (enabled) startPlugin(plugin);
             else stopPlugin(plugin.name);
@@ -201,7 +222,7 @@
         addButton();
         const state = { plugins: {} };
         for (const plugin of plugins) {
-            state.plugins[plugin.name] = { enabled: native.isEnabled(plugin.name) };
+            state.plugins[plugin.name] = { enabled: isOn(plugin) };
         }
         applySettings(state);
     });
