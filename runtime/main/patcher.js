@@ -16,7 +16,7 @@ function bail(message) {
 }
 
 if (!DATA) {
-    bail("RIFTCORD_DATA is not set. Reinstall with `riftcord install`.");
+    bail("RIFTCORD_DATA is not set. Reinstall with `RiftCordInstaller install`.");
     return;
 }
 
@@ -184,7 +184,7 @@ ipcMain.handle("riftcord:log", (event, ...args) => {
 
 const discord = locateDiscord();
 if (!discord) {
-    bail("Could not find Discord's app.asar. Repair Discord, then run `riftcord install`.");
+    bail("Could not find Discord's app.asar. Repair Discord, then run `RiftCordInstaller install`.");
     return;
 }
 

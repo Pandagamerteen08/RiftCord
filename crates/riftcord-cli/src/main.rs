@@ -1,22 +1,23 @@
-// RiftCord command line tool.
+// RiftCordInstaller, the installer and command line tool.
 //
-//   riftcord doctor          show every Discord install on this computer
-//   riftcord install         load RiftCord into Discord
-//   riftcord uninstall       put Discord back
-//   riftcord status          show what is installed where
-//   riftcord import          copy Vencord settings into RiftCord
-//   riftcord path            print the RiftCord data folder
-//   riftcord version         print the RiftCord version
+//   RiftCordInstaller doctor          show every Discord install on this computer
+//   RiftCordInstaller install         load RiftCord into Discord
+//   RiftCordInstaller uninstall       put Discord back
+//   RiftCordInstaller status          show what is installed where
+//   RiftCordInstaller import          copy Vencord settings into RiftCord
+//   RiftCordInstaller preset          list or apply a preset
+//   RiftCordInstaller path            print the RiftCord data folder
+//   RiftCordInstaller version         print the RiftCord version
 
 use std::env;
 use std::process::ExitCode;
 
-use riftcord_core::{detect, import, install, paths, payload, Channel, Engine, Install};
+use riftcord_core::{detect, import, install, paths, payload, preset, Channel, Engine, Install};
 
 const HELP: &str = "\
 RiftCord - a Discord client mod that is built to survive Discord's move to Rust
 
-Usage: riftcord <command> [options]
+Usage: RiftCordInstaller <command> [options]
 
 Commands:
   doctor                       Show Discord installs, state and data folder
@@ -24,6 +25,8 @@ Commands:
   uninstall [options]          Remove RiftCord and restore Discord
   status                       Short status of every install
   import [options]             Copy plugin switches from Vencord or Equicord
+  preset list                  Show the presets in this build and in your data folder
+  preset apply <name>          Set switch and option values from a preset
   path                         Print the RiftCord data folder
   version                      Print the version
 
@@ -39,6 +42,10 @@ uninstall options:
 import options:
   --from <file>                Use this settings file
   --dry-run                    Show the result, write nothing
+
+preset options:
+  --from <file>                Use this preset file instead of a name
+  --dry-run                    Show what would change, write nothing
 ";
 
 fn main() -> ExitCode {
@@ -64,7 +71,8 @@ fn main() -> ExitCode {
         "install" => run_install(rest),
         "uninstall" => run_uninstall(rest),
         "import" => run_import(rest),
-        other => Err(format!("unknown command '{other}'. Try `riftcord help`.")),
+        "preset" => run_preset(rest),
+        other => Err(format!("unknown command '{other}'. Try `RiftCordInstaller help`.")),
     };
 
     match result {
@@ -191,6 +199,75 @@ fn run_import(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+fn run_preset(args: &[String]) -> Result<(), String> {
+    let sub = args.first().map(String::as_str).unwrap_or("list");
+
+    match sub {
+        "list" => {
+            let presets = preset::list();
+            if presets.is_empty() {
+                println!("No presets found.");
+                return Ok(());
+            }
+
+            println!("Presets:");
+            for (name, description, is_file) in presets {
+                let suffix = if is_file { "  (yours, in the data folder)" } else { "" };
+                println!("  {name:<10}{suffix}");
+                if !description.is_empty() {
+                    println!("            {description}");
+                }
+            }
+            println!();
+            println!("Apply one with `RiftCordInstaller preset apply <name>`.");
+            Ok(())
+        }
+        "apply" => {
+            let dry_run = has_flag(args, "--dry-run");
+            let name = match value_of(args, "--from") {
+                Some(path) => path,
+                None => args
+                    .iter()
+                    .skip(1)
+                    .find(|arg| !arg.starts_with('-'))
+                    .cloned()
+                    .ok_or(
+                        "name a preset: `RiftCordInstaller preset apply minimal`".to_string(),
+                    )?,
+            };
+
+            let report = preset::apply(&name, dry_run)?;
+
+            println!("Preset: {}", report.preset);
+            match &report.file {
+                Some(file) => println!("From:   {}", file.display()),
+                None => println!("From:   built into RiftCord {}", payload::VERSION),
+            }
+
+            println!("Switched on:  {}", report.changes.turned_on.len());
+            if !report.changes.turned_on.is_empty() {
+                println!("  {}", report.changes.turned_on.join(", "));
+            }
+            println!("Switched off: {}", report.changes.turned_off.len());
+            if !report.changes.turned_off.is_empty() {
+                println!("  {}", report.changes.turned_off.join(", "));
+            }
+            println!("Option values set: {}", report.changes.options);
+
+            if report.dry_run {
+                println!("Dry run: settings not written.");
+            } else {
+                println!("Wrote: {}", paths::settings_file().display());
+                println!("Restart Discord to load the plugin switches.");
+            }
+            Ok(())
+        }
+        other => Err(format!(
+            "unknown preset command '{other}'. Use `preset list` or `preset apply <name>`."
+        )),
+    }
+}
+
 fn pick(channel: Option<Channel>, engine: Engine) -> Result<Install, String> {
     let installs = detect::find_all();
     let matching: Vec<Install> = installs
@@ -206,7 +283,7 @@ fn pick(channel: Option<Channel>, engine: Engine) -> Result<Install, String> {
                 None => String::new(),
             };
             Err(format!(
-                "no {wanted}{} install found. Run `riftcord doctor`.",
+                "no {wanted}{} install found. Run `RiftCordInstaller doctor`.",
                 engine.as_str()
             ))
         }

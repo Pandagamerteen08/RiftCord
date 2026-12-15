@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/riftcord-core", "crates/riftcord-cli"]
+members = ["crates/riftcord-core", "crates/riftcord-cli", "crates/riftcord-phoenix"]
 
 [workspace.package]
 version = "0.1.0"

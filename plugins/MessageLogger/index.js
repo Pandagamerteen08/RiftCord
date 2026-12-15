@@ -10,14 +10,23 @@
 // runs, keeps a copy of the message and of the old text, then puts the copy back
 // into the channel's message list. CSS then colours the row. No Discord source
 // is rewritten, and every step is undone when the plugin stops.
+//
+// What RiftCord adds on top of Vencord:
+//   * a copy button on every kept deleted message, so one click puts the old
+//     text back in the clipboard;
+//   * `RiftCord.messageLogger.export()`, which writes a readable text file from
+//     the log, and `RiftCord.messageLogger.stats()`, which counts what is kept;
+//   * five options Vencord does not have: maxPerChannel, alsoLogDMs,
+//     showAuthorOnDeleted, keepDays and copyDeletedText.
 
-const MAX_PER_CHANNEL = 100;
+const DEFAULT_MAX_PER_CHANNEL = 100;
 const EPHEMERAL = 64;
+const DM_TYPES = [1, 3];
 
 module.exports = {
     name: "messageLogger",
     displayName: "MessageLogger",
-    description: "Keeps deleted messages and old edits, and shows them in the chat.",
+    description: "Keeps deleted messages and old edits, shows them in the chat, and copies or exports them.",
     authors: ["Vendicated and Vencord contributors", "RiftCord port"],
 
     start(ctx) {
@@ -32,9 +41,17 @@ module.exports = {
         let stores = null;
 
         const flag = (key, fallback) => !!ctx.option(key, fallback);
-        const text = key => String(ctx.option(key, "") || "");
+        const text = key => String(ctx.option(key, ""));
+        const number = (key, fallback) => {
+            const value = Number(ctx.option(key, fallback));
+            return Number.isFinite(value) ? value : fallback;
+        };
         const idList = key => text(key).split(/[\s,]+/).filter(Boolean);
         const logFile = ctx.path.join(ctx.dataDir, "logs", "messageLogger.jsonl");
+        const exportFile = ctx.path.join(ctx.dataDir, "logs", "messageLogger-export.txt");
+
+        const maxPerChannel = () => Math.max(10, Math.min(1000, number("maxPerChannel", DEFAULT_MAX_PER_CHANNEL)));
+        const keepDays = () => Math.max(0, Math.min(3650, number("keepDays", 0)));
 
         function discord() {
             if (stores) return stores;
@@ -63,7 +80,7 @@ module.exports = {
             }
         }
 
-        /** Same rules as Vencord's shouldIgnore. */
+        /** Same rules as Vencord's shouldIgnore, plus the DM switch. */
         function isIgnored(message, isEdit) {
             try {
                 if (!message || !message.author) return false;
@@ -72,6 +89,7 @@ module.exports = {
                 if (idList("ignoreUsers").includes(message.author.id)) return true;
 
                 const channel = channelOf(message.channel_id);
+                if (channel && DM_TYPES.includes(channel.type) && !flag("alsoLogDMs", true)) return true;
                 if (idList("ignoreChannels").includes(message.channel_id)) return true;
                 if (channel && idList("ignoreChannels").includes(channel.parent_id)) return true;
                 if (channel && idList("ignoreGuilds").includes(channel.guild_id)) return true;
@@ -102,6 +120,19 @@ module.exports = {
             }
         }
 
+        /** Drop entries older than keepDays. 0 means keep everything. */
+        function pruneOld(channelId) {
+            const days = keepDays();
+            if (days <= 0) return;
+            const oldest = Date.now() - days * 24 * 60 * 60 * 1000;
+            const list = deleted.get(channelId);
+            if (!list) return;
+            for (const [id, record] of list) {
+                const stamp = Number(record.timestamp instanceof Date ? record.timestamp.getTime() : record.timestamp);
+                if (Number.isFinite(stamp) && stamp < oldest) list.delete(id);
+            }
+        }
+
         function keep(channelId, record) {
             let list = deleted.get(channelId);
             if (!list) {
@@ -109,7 +140,10 @@ module.exports = {
                 deleted.set(channelId, list);
             }
             list.set(record.id, record);
-            while (list.size > MAX_PER_CHANNEL) {
+            pruneOld(channelId);
+
+            const limit = maxPerChannel();
+            while (list.size > limit) {
                 list.delete(list.keys().next().value);
             }
         }
@@ -196,17 +230,119 @@ module.exports = {
             }
         }
 
+        // --- Copy and export --------------------------------------------------
+
+        function copyText(value) {
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(value).catch(() => fallbackCopy(value));
+                    return true;
+                }
+            } catch {
+                // Fall through to the old way.
+            }
+            return fallbackCopy(value);
+        }
+
+        function fallbackCopy(value) {
+            try {
+                const area = document.createElement("textarea");
+                area.value = value;
+                area.style.position = "fixed";
+                area.style.opacity = "0";
+                document.body.appendChild(area);
+                area.select();
+                document.execCommand("copy");
+                area.remove();
+                return true;
+            } catch (error) {
+                ctx.log("messageLogger copy failed:", String(error));
+                return false;
+            }
+        }
+
+        /** The text of one kept message, with its links. */
+        function recordText(record) {
+            const lines = [];
+            if (flag("showAuthorOnDeleted", false) && record.author) {
+                lines.push((record.author.globalName || record.author.username) + ":");
+            }
+            if (record.content) lines.push(record.content);
+            for (const attachment of record.attachments || []) {
+                lines.push(attachment.url || attachment.proxy_url || "");
+            }
+            return lines.filter(Boolean).join("\n");
+        }
+
+        /** Write a readable text file from the JSONL log. */
+        function exportLog() {
+            let raw = "";
+            try {
+                raw = ctx.fs.readFileSync(logFile, "utf8");
+            } catch {
+                ctx.log("messageLogger export: there is no log yet");
+                return null;
+            }
+
+            const lines = [];
+            for (const line of raw.split("\n")) {
+                if (!line.trim()) continue;
+                let entry;
+                try {
+                    entry = JSON.parse(line);
+                } catch {
+                    continue;
+                }
+                const head =
+                    "[" + entry.at + "] " + entry.kind + "  #" + entry.channelId +
+                    "  " + (entry.authorName || entry.authorId || "unknown");
+                lines.push(head);
+                if (entry.content) lines.push("  " + String(entry.content).replace(/\n/g, "\n  "));
+                for (const url of entry.attachments || []) lines.push("  file: " + url);
+                if (Array.isArray(entry.editHistory)) {
+                    for (const edit of entry.editHistory) {
+                        lines.push("  was: " + String(edit.content || "").replace(/\n/g, "\n       "));
+                    }
+                }
+                lines.push("");
+            }
+
+            try {
+                ctx.fs.mkdirSync(ctx.path.dirname(exportFile), { recursive: true });
+                ctx.fs.writeFileSync(exportFile, lines.join("\n"), "utf8");
+            } catch (error) {
+                ctx.log("messageLogger export failed:", String(error));
+                return null;
+            }
+            ctx.log("messageLogger exported to", exportFile);
+            return exportFile;
+        }
+
+        function stats() {
+            let kept = 0;
+            for (const list of deleted.values()) kept += list.size;
+            return { channels: deleted.size, deletedMessages: kept, editTrails: edits.size, logFile, exportFile };
+        }
+
+        // A small console namespace, removed again on stop.
+        const hadNamespace = typeof window.RiftCord !== "undefined" && window.RiftCord && window.RiftCord.messageLogger;
+        const namespace = { export: exportLog, stats, copy: copyText };
+        if (typeof window !== "undefined") {
+            window.RiftCord = window.RiftCord || {};
+            window.RiftCord.messageLogger = namespace;
+        }
+
         // --- Show the state of a row in the chat ------------------------------
 
-        let pending = new Set();
+        let pendingRows = new Set();
         let flushTimer = null;
 
         function scheduleDecorations() {
             if (flushTimer) return;
             flushTimer = setTimeout(() => {
                 flushTimer = null;
-                const rows = pending;
-                pending = new Set();
+                const rows = pendingRows;
+                pendingRows = new Set();
                 for (const row of rows) decorate(row);
             }, 200);
         }
@@ -214,6 +350,27 @@ module.exports = {
         function rowIds(row) {
             const match = /^chat-messages-(\d+)-(\d+)$/.exec(row.id || "");
             return match ? { channelId: match[1], messageId: match[2] } : null;
+        }
+
+        function addCopyButton(row, record) {
+            if (!flag("copyDeletedText", true)) return;
+            if (row.querySelector(".riftcord-ml-copy")) return;
+
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "riftcord-ml-copy";
+            button.title = "Copy the text of this deleted message";
+            button.textContent = "copy";
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                const ok = copyText(recordText(record));
+                button.textContent = ok ? "copied" : "no";
+                setTimeout(() => {
+                    if (button.isConnected) button.textContent = "copy";
+                }, 1200);
+            });
+            row.appendChild(button);
         }
 
         function decorate(row) {
@@ -230,9 +387,11 @@ module.exports = {
                     if (!row.querySelector(".riftcord-ml-tag")) {
                         const tag = document.createElement("span");
                         tag.className = "riftcord-ml-tag";
-                        tag.textContent = "deleted";
+                        const author = record.author && (record.author.globalName || record.author.username);
+                        tag.textContent = flag("showAuthorOnDeleted", false) && author ? "deleted - " + author : "deleted";
                         row.appendChild(tag);
                     }
+                    addCopyButton(row, record);
                 }
 
                 const history = edits.get(ids.channelId + ":" + ids.messageId);
@@ -265,6 +424,10 @@ module.exports = {
                 ".riftcord-ml-tag{margin-left:6px;font-size:10px;font-weight:700;letter-spacing:.4px;",
                 "text-transform:uppercase;color:#f23f43;border:1px solid rgba(242,63,67,.5);",
                 "border-radius:4px;padding:0 4px;vertical-align:middle}",
+                ".riftcord-ml-copy{margin-left:6px;font-size:10px;line-height:1;color:#b5bac1;",
+                "background:rgba(78,80,88,.5);border:1px solid #4e5058;border-radius:4px;",
+                "padding:2px 5px;cursor:pointer}",
+                ".riftcord-ml-copy:hover{color:#fff;background:#4e5058}",
                 ".riftcord-ml-edits{margin:2px 0 0 0;font-size:12px;line-height:16px;color:#b5bac1;",
                 "border-left:2px solid #4e5058;padding-left:8px;white-space:pre-wrap;word-break:break-word}"
             ].join("")
@@ -286,9 +449,21 @@ module.exports = {
                 }
             }
             if (rows.length === 0) return;
-            for (const row of rows) pending.add(row);
+            for (const row of rows) pendingRows.add(row);
             scheduleDecorations();
         });
+
+        /** Take every mark this plugin made out of the page again. */
+        function cleanDom() {
+            for (const node of document.querySelectorAll(
+                ".riftcord-ml-tag, .riftcord-ml-copy, .riftcord-ml-edits"
+            )) {
+                node.remove();
+            }
+            for (const row of document.querySelectorAll(".messagelogger-deleted, .messagelogger-deleted-overlay")) {
+                row.classList.remove("messagelogger-deleted", "messagelogger-deleted-overlay");
+            }
+        }
 
         const stopDispatcher = ctx.waitFor(
             () => ctx.webpack.findByProps("dispatch", "subscribe", "register"),
@@ -337,7 +512,7 @@ module.exports = {
                     subtree: true
                 });
 
-                ctx.log("messageLogger ready");
+                ctx.log("messageLogger ready; export with RiftCord.messageLogger.export()");
             },
             { interval: 250 }
         );
@@ -346,8 +521,15 @@ module.exports = {
             stopDispatcher();
             observer.disconnect();
             if (flushTimer) clearTimeout(flushTimer);
-            pending.clear();
+            pendingRows.clear();
+
+            cleanDom();
             ctx.removeCss("messageLogger");
+
+            if (typeof window !== "undefined" && window.RiftCord) {
+                if (hadNamespace) window.RiftCord.messageLogger = hadNamespace;
+                else delete window.RiftCord.messageLogger;
+            }
         };
     }
 };

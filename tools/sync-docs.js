@@ -4,8 +4,9 @@
 //   node tools/sync-docs.js
 //
 // It reads every plugins/<Folder>/index.js, then rewrites:
-//   * docs/NAMES.md   the folder name and settings id of every plugin
-//   * docs/PARITY.md  the stage of every Vencord plugin we have
+//   * docs/NAMES.md      the folder name and settings id of every plugin
+//   * docs/PARITY.md     the stage of every Vencord plugin we have
+//   * docs/CATALOGUE.md  one table row per plugin, with its description
 //
 // The plugin files are the only source of truth. Run this after adding a port.
 
@@ -16,6 +17,7 @@ const root = path.join(__dirname, "..");
 const pluginsDir = path.join(root, "plugins");
 const parityFile = path.join(root, "docs", "PARITY.md");
 const namesFile = path.join(root, "docs", "NAMES.md");
+const catalogueFile = path.join(root, "docs", "CATALOGUE.md");
 const readmeFile = path.join(root, "README.md");
 
 // --- 1. Read the plugins ---------------------------------------------------
@@ -155,7 +157,24 @@ lines.push("");
 
 fs.writeFileSync(namesFile, lines.join("\n"));
 
-// --- 5. Keep the count in README and PARITY in step ------------------------
+// --- 5. Write CATALOGUE.md -------------------------------------------------
+// A plain table: every plugin, sorted by folder name, with the one line it
+// shows in the settings window. No prose, so it stays easy to scan and diff.
+
+const catalogue = [];
+catalogue.push("| Folder name | Settings id | Description |");
+catalogue.push("| --- | --- | --- |");
+for (const plugin of plugins) {
+    const description = String(plugin.description)
+        .replace(/\|/g, "\\|")
+        .replace(/\s+/g, " ")
+        .trim();
+    catalogue.push(`| ${plugin.folder} | ${plugin.id} | ${description} |`);
+}
+
+fs.writeFileSync(catalogueFile, catalogue.join("\n") + "\n");
+
+// --- 6. Keep the count in README and PARITY in step ------------------------
 
 let readme = fs.readFileSync(readmeFile, "utf8");
 readme = readme.replace(
@@ -166,4 +185,5 @@ fs.writeFileSync(readmeFile, readme);
 
 console.log(`plugins: ${plugins.length}`);
 console.log(`PARITY rows written: ${shipped.length} (${changedRows} changed)`);
+console.log(`CATALOGUE rows written: ${catalogue.length - 2}`);
 console.log(`exceptions: ${exceptions.length}, aliases: ${aliased.length}`);

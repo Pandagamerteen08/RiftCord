@@ -16,9 +16,9 @@ A short description.
 3.
 
 **Your setup**
-- RiftCord version (run `riftcord version`):
+- RiftCord version (run `RiftCordInstaller version`):
 - Discord channel: Stable / PTB / Canary / Development
-- Discord version (from `riftcord doctor`):
+- Discord version (from `RiftCordInstaller doctor`):
 - Operating system:
 
 **Log**

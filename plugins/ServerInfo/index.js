@@ -12,6 +12,11 @@
  * cannot add an entry to that menu, so the button sits near the mouse and the
  * panel is a plain overlay. The data comes from GuildStore, the same store
  * Vencord reads.
+ *
+ * RiftCord extras (not in Vencord):
+ *   options `showBoosts`, `showEmojis`, `showFeatures`, `showRoles`
+ *   behaviour: a "Copy JSON" button that puts the whole server record on the
+ *   clipboard, so it can be pasted into a report
  */
 
 /** Discord snowflake to a date. */
@@ -44,6 +49,14 @@ module.exports = {
         let button = null;
         let panel = null;
 
+        // RiftCord extras. Every default keeps the rows Vencord shows.
+        const view = {
+            showBoosts: ctx.option("showBoosts", true) !== false,
+            showEmojis: ctx.option("showEmojis", true) !== false,
+            showFeatures: ctx.option("showFeatures", true) !== false,
+            showRoles: ctx.option("showRoles", false) === true
+        };
+
         ctx.css(
             CSS_ID,
             `
@@ -62,6 +75,8 @@ module.exports = {
             #riftcord-serverinfo .sub{margin:2px 0 0;font-size:12px;color:#949ba4;word-break:break-all}
             #riftcord-serverinfo header button{margin-left:auto;background:#404249;color:#dbdee1;border:0;
                 border-radius:6px;padding:5px 9px;cursor:pointer;font:500 12px system-ui,sans-serif}
+            #riftcord-serverinfo header button + button{margin-left:6px}
+            #riftcord-serverinfo header button:hover{background:#4e5058}
             #riftcord-serverinfo dl{display:grid;grid-template-columns:150px 1fr;gap:6px 12px;margin:0;
                 padding:12px 14px 16px}
             #riftcord-serverinfo dt{color:#949ba4}
@@ -113,36 +128,102 @@ module.exports = {
                 .join(", ");
         }
 
+        /** RiftCord extra: the role names, highest first. */
+        function roleNames(guild) {
+            const list = guild.roles ? Object.values(guild.roles) : [];
+            const names = list
+                .filter(role => role && role.name && role.name !== "@everyone")
+                .sort((a, b) => (b.position || 0) - (a.position || 0))
+                .slice(0, 40)
+                .map(role => role.name);
+            return names.length ? names.join(", ") : "none";
+        }
+
+        function copyText(text) {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                return navigator.clipboard.writeText(text).catch(() => writeWithArea(text));
+            }
+            writeWithArea(text);
+            return Promise.resolve();
+        }
+
+        function writeWithArea(text) {
+            const area = document.createElement("textarea");
+            area.value = text;
+            area.style.position = "fixed";
+            area.style.opacity = "0";
+            document.body.appendChild(area);
+            area.select();
+            try {
+                document.execCommand("copy");
+            } catch {
+                /* nothing else to try */
+            }
+            area.remove();
+        }
+
+        /** RiftCord extra: the same data as the panel, as JSON for a bug report. */
+        function copyJson(guild) {
+            const fields = {};
+            for (const [term, value] of rows(guild)) fields[term] = value;
+            const data = {
+                id: guild.id,
+                name: guild.name || null,
+                ownerId: guild.ownerId || null,
+                created: snowflakeDate(guild.id),
+                joinedAt: guild.joinedAt ? new Date(guild.joinedAt) : null,
+                memberCount: guild.memberCount ?? null,
+                presenceCount: guild.presenceCount ?? null,
+                premiumSubscriptionCount: guild.premiumSubscriptionCount ?? null,
+                premiumTier: guild.premiumTier ?? null,
+                verificationLevel: guild.verificationLevel ?? null,
+                preferredLocale: guild.preferredLocale || null,
+                vanityURLCode: guild.vanityURLCode || null,
+                description: guild.description || null,
+                features: Array.isArray(guild.features) ? guild.features : [],
+                fields
+            };
+            copyText(JSON.stringify(data, null, 2));
+            ctx.log("serverInfo: copied", guild.id, "as JSON");
+        }
+
         function rows(guild) {
             const channels = channelCount(guild);
             const roles = guild.roles ? Object.keys(guild.roles).length : null;
             const emojis = guild.emojis ? Object.keys(guild.emojis).length : null;
             const created = snowflakeDate(guild.id);
 
-            return [
+            const out = [
                 ["Name", guild.name || "unknown"],
                 ["Id", guild.id],
                 ["Owner", ownerName(guild)],
                 ["Created", formatDate(created)],
                 ["You joined", guild.joinedAt ? formatDate(new Date(guild.joinedAt)) : "unknown"],
                 ["Members", guild.memberCount == null ? "unknown" : String(guild.memberCount)],
-                ["Online", guild.presenceCount == null ? "unknown" : String(guild.presenceCount)],
-                [
+                ["Online", guild.presenceCount == null ? "unknown" : String(guild.presenceCount)]
+            ];
+
+            if (view.showBoosts) {
+                out.push([
                     "Boosts",
                     (guild.premiumSubscriptionCount == null
                         ? "unknown"
                         : String(guild.premiumSubscriptionCount)) +
                         (guild.premiumTier ? " (level " + guild.premiumTier + ")" : "")
-                ],
-                ["Roles", roles == null ? "unknown" : String(roles)],
-                ["Channels", channels == null ? "unknown" : String(channels)],
-                ["Emojis", emojis == null ? "unknown" : String(emojis)],
-                ["Verification", String(guild.verificationLevel ?? "unknown")],
-                ["Locale", guild.preferredLocale || "unknown"],
-                ["Vanity URL", guild.vanityURLCode || "none"],
-                ["Description", guild.description || "none"],
-                ["Features", featureList(guild)]
-            ];
+                ]);
+            }
+
+            out.push(["Roles", roles == null ? "unknown" : String(roles)]);
+            out.push(["Channels", channels == null ? "unknown" : String(channels)]);
+            if (view.showEmojis) out.push(["Emojis", emojis == null ? "unknown" : String(emojis)]);
+            out.push(["Verification", String(guild.verificationLevel ?? "unknown")]);
+            out.push(["Locale", guild.preferredLocale || "unknown"]);
+            out.push(["Vanity URL", guild.vanityURLCode || "none"]);
+            out.push(["Description", guild.description || "none"]);
+            if (view.showFeatures) out.push(["Features", featureList(guild)]);
+            if (view.showRoles) out.push(["Role names", roleNames(guild)]);
+
+            return out;
         }
 
         function openPanel(guild) {
@@ -177,7 +258,14 @@ module.exports = {
             close.textContent = "Close";
             close.addEventListener("click", closePanel);
 
-            header.append(titles, close);
+            // RiftCord extra: copy the server record as JSON.
+            const copy = document.createElement("button");
+            copy.type = "button";
+            copy.textContent = "Copy JSON";
+            copy.title = "Copy everything in this panel, and the raw fields, as JSON";
+            copy.addEventListener("click", () => copyJson(guild));
+
+            header.append(titles, copy, close);
 
             const list = document.createElement("dl");
             for (const [term, value] of rows(guild)) {

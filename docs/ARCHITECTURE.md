@@ -18,7 +18,7 @@ program:
 
 ```
                  +---------------------------+
-                 |        riftcord.exe       |
+                 |   RiftCordInstaller.exe  |
                  |  Rust. No dependencies.   |
                  +------------+--------------+
                               |
@@ -50,7 +50,7 @@ Phoenix side are all Rust. Only the Electron plugin runtime is JavaScript.
 That keeps the heavy parts native and the moddable parts in the language of
 the app it patches.
 
-## What `riftcord install` does
+## What `RiftCordInstaller install` does
 
 1. Find `resources/app.asar` for the chosen channel.
 2. If no mod is installed, rename `app.asar` to `_app.asar`.
@@ -63,7 +63,7 @@ Electron starts `resources/app` when the folder exists, so our `index.js` runs
 first. It hooks the window options, swaps the preload script and then starts
 `_app.asar` with `require`, so Discord runs its own code unchanged.
 
-`riftcord uninstall` removes `resources/app` and renames `_app.asar` back to
+`RiftCordInstaller uninstall` removes `resources/app` and renames `_app.asar` back to
 `app.asar`. Discord is then byte for byte the same as before.
 
 Nothing is written into `app.asar` itself. That is why a removal always works,
@@ -88,7 +88,7 @@ even after a broken release.
   RiftCord code at all. One edit, one restart, Discord is clean.
 * **Discord updates.** A Discord update adds a new `app-<version>` folder and
   leaves the old one alone. The new folder is clean, so Discord starts
-  unmodified. `riftcord install` picks the newest folder and patches it again.
+  unmodified. `RiftCordInstaller install` picks the newest folder and patches it again.
   The next batch adds an automatic re-patch on start, the same idea as
   Vencord's `persistAfterDiscordUpdates`.
 * **Take over.** If Vencord or another mod already holds the slot, RiftCord
@@ -107,6 +107,6 @@ Phoenix has no JavaScript to patch, so RiftCord uses two layers:
    tab and menus. These need per-build signatures, so they are signed updates
    and never block the network layer.
 
-The mode is chosen by `riftcord doctor`: if the Phoenix data folder exists, the
+The mode is chosen by `RiftCordInstaller doctor`: if the Phoenix data folder exists, the
 program reports Phoenix and plans the network layer. The switch is automatic,
 and the settings file is the same file, so plugin choices carry over.

@@ -1,0 +1,114 @@
+/* =========================================================================
+ * RiftCord starter theme
+ * -------------------------------------------------------------------------
+ * A small, commented theme that uses Discord's own CSS variables. Change a
+ * variable and the whole client follows. No images, no fonts, no web links.
+ *
+ * How to use it:
+ *   1. Copy this file to your themes folder, which is
+ *      %APPDATA%\RiftCord\themes on Windows,
+ *      ~/Library/Application Support/RiftCord/themes on macOS,
+ *      ~/.config/RiftCord/themes on Linux.
+ *   2. Rename it, for example myTheme.css.
+ *   3. Keep Discord open. RiftCord reads the folder every 1.5 seconds, so the
+ *      change shows up at once. No restart.
+ *   4. Turn the "Themes" switch on in the RiftCord window.
+ *
+ * Every theme file in the folder is loaded. Files load in name order, so a
+ * file called 10-base.css is read before 20-extra.css.
+ *
+ * Nothing here is Discord's private API: these are the variable names Discord
+ * uses for its own styles, so a change to Discord can rename one. See
+ * docs/THEMES.md for how to find the new name.
+ * ========================================================================= */
+
+/* -- 1. The base colours ---------------------------------------------------
+ * :root is the whole app window. Discord's light and dark themes both read
+ * these, so a value here wins in both, unless a later rule is more specific.
+ * ------------------------------------------------------------------------ */
+
+:root {
+    /* Page and panel backgrounds, from the back to the front. */
+    --background-primary: #101014;
+    --background-secondary: #16161c;
+    --background-secondary-alt: #121217;
+    --background-tertiary: #0b0b0f;
+    --background-accent: #1c1c24;
+
+    /* Hover and selection in lists. Keep them close to the base, or rows
+       become hard to read. */
+    --background-modifier-hover: rgba(255, 255, 255, 0.06);
+    --background-modifier-selected: rgba(255, 255, 255, 0.1);
+    --background-modifier-active: rgba(255, 255, 255, 0.14);
+
+    /* Text. --text-normal is body text, --text-muted is the smaller grey
+       text, --header-primary is a heading, --text-link is a link. */
+    --text-normal: #dcdde3;
+    --text-muted: #9a9aa8;
+    --header-primary: #ffffff;
+    --header-secondary: #b9bac6;
+    --text-link: #7aa9ff;
+
+    /* The accent colour: buttons, the send button, the unread badge, the
+       selected server. --brand-experiment is the main one. */
+    --brand-experiment: #5865f2;
+    --brand-experiment-560: #4752c4;
+    --brand-experiment-600: #3c45a5;
+
+    /* The little things that are easy to forget. */
+    --channeltextarea-background: #1a1a22;
+    --activity-card-background: #16161c;
+    --scrollbar-thin-thumb: #2b2b36;
+    --scrollbar-auto-thumb: #2b2b36;
+    --interactive-normal: #b9bac6;
+    --interactive-hover: #dcdde3;
+
+    /* Text sizes. Discord uses these names for its own type scale. */
+    --font-primary: "Segoe UI", "Noto Sans", system-ui, sans-serif;
+}
+
+/* -- 2. One panel, as an example ------------------------------------------
+ * Only change a small part if you do not want a full theme. The channel name
+ * in the header is a good place to try a colour.
+ * ------------------------------------------------------------------------ */
+
+[class*="title_"] [class*="channelName_"] {
+    color: var(--header-primary);
+    letter-spacing: 0.2px;
+}
+
+/* -- 3. A soft edge --------------------------------------------------------
+ * Rounded corners on message attachments and on the message box.
+ * ------------------------------------------------------------------------ */
+
+[class*="channelTextArea_"] {
+    border-radius: 10px;
+    background: var(--channeltextarea-background);
+}
+
+[class*="messageAttachment_"] img,
+[class*="imageWrapper_"] img {
+    border-radius: 8px;
+}
+
+/* -- 4. Readability --------------------------------------------------------
+ * Room between lines of a long message.
+ * ------------------------------------------------------------------------ */
+
+[class*="messageContent_"] {
+    line-height: 1.42;
+}
+
+/* -- 5. Your own variables ------------------------------------------------
+ * A theme may invent variables. They are only for this file, and a theme
+ * that shares a name with another theme shares the value. Prefix them with
+ * your theme name to stay out of the way.
+ * ------------------------------------------------------------------------ */
+
+:root {
+    --starter-panel-gap: 6px;
+}
+
+[class*="sidebar_"] [class*="container_"] {
+    padding-top: var(--starter-panel-gap);
+}

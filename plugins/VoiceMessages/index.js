@@ -10,6 +10,11 @@
  * Difference from Vencord: Chromium cannot record Ogg/Opus, and RiftCord has no
  * WebM to Ogg remuxer yet, so the file goes up as WebM/Opus. Discord plays it;
  * iOS cannot. See docs/NAMES.md and the batch report.
+ *
+ * RiftCord extras (not in Vencord):
+ *   options `maxSeconds`, `oggPreferred`, `playbackRate`, `showWaveform`
+ *   behaviour: a live length counter that stops the recording at the limit,
+ *   and a Delete button that throws the take away before it is sent
  */
 
 const OGG = "audio/ogg; codecs=opus";
@@ -35,7 +40,9 @@ const CSS = [
     ".riftcord-vmsg-row button:disabled{opacity:.5;cursor:not-allowed}",
     ".riftcord-vmsg-note{font-size:12px;color:#f0b232;margin:8px 0 0}",
     ".riftcord-vmsg-status{color:#b5bac1;font-size:12px;margin:0 0 10px}",
-    ".riftcord-vmsg-modal audio{width:100%;margin-bottom:12px}"
+    ".riftcord-vmsg-modal audio{width:100%;margin-bottom:12px}",
+    ".riftcord-vmsg-wave{display:flex;align-items:center;gap:2px;height:32px;margin:0 0 10px}",
+    ".riftcord-vmsg-wave span{flex:1 1 auto;min-width:1px;background:#5865f2;border-radius:1px}"
 ].join("");
 
 module.exports = {
@@ -54,6 +61,14 @@ module.exports = {
         let closed = false;
         let tickTimer = null;
         let startedAt = 0;
+
+        // RiftCord extras. Every default keeps the behaviour Vencord has.
+        const limits = {
+            maxSeconds: Math.max(5, Number(ctx.option("maxSeconds", 60)) || 60),
+            preferOgg: ctx.option("oggPreferred", true) !== false,
+            playbackRate: Math.min(3, Math.max(0.5, Number(ctx.option("playbackRate", 1)) || 1)),
+            showWaveform: ctx.option("showWaveform", false) === true
+        };
 
         ctx.css(STYLE, CSS);
 
@@ -218,9 +233,16 @@ module.exports = {
                 return;
             }
 
-            const mimeType = MediaRecorder.isTypeSupported(OGG) ? OGG : WEBM;
+            const wanted = limits.preferOgg ? OGG : WEBM;
+            const mimeType = MediaRecorder.isTypeSupported(wanted)
+                ? wanted
+                : MediaRecorder.isTypeSupported(WEBM)
+                  ? WEBM
+                  : "";
             chunks = [];
-            recorder = new MediaRecorder(stream, { mimeType });
+            recorder = mimeType
+                ? new MediaRecorder(stream, { mimeType })
+                : new MediaRecorder(stream);
             recorder.addEventListener("dataavailable", event => {
                 if (event.data && event.data.size) chunks.push(event.data);
             });
@@ -256,6 +278,27 @@ module.exports = {
                 audio.src = blobUrl;
                 host.appendChild(audio);
             }
+            // RiftCord extra: draw the waveform of the take, when asked.
+            if (limits.showWaveform && blob && blob.__riftcordMeta && blob.__riftcordMeta.waveform) {
+                const bars = document.createElement("div");
+                bars.className = "riftcord-vmsg-wave";
+                let bytes = [];
+                try {
+                    bytes = Array.from(window.atob(blob.__riftcordMeta.waveform), ch => ch.charCodeAt(0));
+                } catch {
+                    bytes = [];
+                }
+                for (const value of bytes) {
+                    const bar = document.createElement("span");
+                    bar.style.height = Math.max(2, Math.round((value / 255) * 30)) + "px";
+                    bars.appendChild(bar);
+                }
+                host.appendChild(bars);
+            }
+
+            const audio = host.querySelector("audio");
+            if (audio) audio.playbackRate = limits.playbackRate;
+
             const isOgg = blob && blob.type.startsWith("audio/ogg");
             if (blob && !isOgg) {
                 const note = document.createElement("p");
@@ -266,6 +309,8 @@ module.exports = {
             }
             const send = modal.querySelector('[data-action="send"]');
             if (send) send.disabled = !blob;
+            const del = modal.querySelector('[data-action="delete"]');
+            if (del) del.disabled = !blob;
             const stop = modal.querySelector('[data-action="record"]');
             if (stop) stop.textContent = recorder && recorder.state === "recording" ? "Stop recording" : "Start recording";
         }
@@ -288,6 +333,7 @@ module.exports = {
                 '<div class="riftcord-vmsg-row">',
                 '<button type="button" data-action="record">Start recording</button>',
                 '<button type="button" data-action="send" class="primary" disabled>Send</button>',
+                '<button type="button" data-action="delete" disabled>Delete take</button>',
                 '<button type="button" data-action="cancel">Cancel</button>',
                 "</div>"
             ].join("");
@@ -304,13 +350,26 @@ module.exports = {
                 if (tickTimer) clearInterval(tickTimer);
                 tickTimer = setInterval(() => {
                     if (!recorder || recorder.state !== "recording") return;
-                    const seconds = Math.floor((Date.now() - startedAt) / 1000);
-                    setStatus(
-                        "Recording... " +
-                            String(Math.floor(seconds / 60)).padStart(2, "0") +
-                            ":" +
-                            String(seconds % 60).padStart(2, "0")
-                    );
+                    const elapsed = Date.now() - startedAt;
+                    const seconds = Math.floor(elapsed / 1000);
+                    const left = limits.maxSeconds - seconds;
+                    const clock =
+                        String(Math.floor(seconds / 60)).padStart(2, "0") +
+                        ":" +
+                        String(seconds % 60).padStart(2, "0");
+                    setStatus("Recording... " + clock + " (" + Math.max(0, left) + "s left)");
+
+                    // RiftCord extra: the hard stop at the limit.
+                    if (elapsed >= limits.maxSeconds * 1000) {
+                        setStatus("Reached the " + limits.maxSeconds + "s limit. Encoding...");
+                        try {
+                            recorder.stop();
+                        } catch {
+                            /* already stopped */
+                        }
+                        if (tickTimer) clearInterval(tickTimer);
+                        tickTimer = null;
+                    }
                 }, 500);
             });
 
@@ -321,6 +380,15 @@ module.exports = {
                 sendVoiceMessage()
                     .then(() => closeModal())
                     .catch(error => ctx.log("voiceMessages: send failed", String(error)));
+            });
+
+            // RiftCord extra: throw the take away and start again.
+            box.querySelector('[data-action="delete"]').addEventListener("click", () => {
+                blob = null;
+                if (blobUrl) URL.revokeObjectURL(blobUrl);
+                blobUrl = null;
+                setStatus("Take deleted. Press Start recording to record again.");
+                renderPreview();
             });
 
             box.querySelector('[data-action="cancel"]').addEventListener("click", closeModal);

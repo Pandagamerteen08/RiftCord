@@ -74,11 +74,14 @@ jobs:
             console.log("all plugins load");
           '
 
+      - name: Plugin contract tests
+        run: node --test tests/
+
       - name: Upload binary
         uses: actions/upload-artifact@v4
         with:
           name: riftcord-${{ runner.os }}
           path: |
-            target/release/riftcord
-            target/release/riftcord.exe
+            target/release/RiftCordInstaller
+            target/release/RiftCordInstaller.exe
           if-no-files-found: ignore

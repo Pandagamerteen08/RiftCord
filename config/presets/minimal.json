@@ -1,0 +1,24 @@
+{
+    "name": "minimal",
+    "description": "Quiet features only: themes and quick CSS, no logging, no extra buttons or badges.",
+    "plugins": {
+        "quickCss": { "enabled": true },
+        "themes": { "enabled": true },
+        "winCtrlQ": { "enabled": true },
+        "disableBackgroundOptimization": { "enabled": false },
+        "enableDevtools": { "enabled": false },
+        "messageLogger": { "enabled": false, "logDeletes": false, "logEdits": false },
+        "spotifyControls": { "enabled": false },
+        "userVoiceShow": { "enabled": false },
+        "platformIndicators": { "enabled": false },
+        "serverListIndicators": { "enabled": false },
+        "typingIndicator": { "enabled": false },
+        "permissionViewer": { "enabled": false },
+        "fakeNitro": { "enabled": false },
+        "translate": { "enabled": false },
+        "voiceMessages": { "enabled": false },
+        "petpet": { "enabled": false },
+        "reviewDB": { "enabled": false },
+        "usrbg": { "enabled": false }
+    }
+}

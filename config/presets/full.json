@@ -1,0 +1,504 @@
+{
+    "name": "full",
+    "description": "Every plugin on. Useful to try the whole set, hard on a slow computer.",
+    "plugins": {
+        "quickCss": {
+            "enabled": true
+        },
+        "themes": {
+            "enabled": true
+        },
+        "enableDevtools": {
+            "enabled": true
+        },
+        "disableBackgroundOptimization": {
+            "enabled": true
+        },
+        "winCtrlQ": {
+            "enabled": true
+        },
+        "accountPanelServerProfile": {
+            "enabled": true
+        },
+        "addAttachments": {
+            "enabled": true
+        },
+        "alwaysAnimate": {
+            "enabled": true
+        },
+        "alwaysExpandRoles": {
+            "enabled": true
+        },
+        "alwaysTrust": {
+            "enabled": true
+        },
+        "anonymiseFileNames": {
+            "enabled": true
+        },
+        "autoDndWhilePlaying": {
+            "enabled": true
+        },
+        "betterFolders": {
+            "enabled": true
+        },
+        "betterGifAltText": {
+            "enabled": true
+        },
+        "betterGifPicker": {
+            "enabled": true
+        },
+        "betterRoleContext": {
+            "enabled": true
+        },
+        "betterRoleDot": {
+            "enabled": true
+        },
+        "betterSearch": {
+            "enabled": true
+        },
+        "betterSessions": {
+            "enabled": true
+        },
+        "betterSettings": {
+            "enabled": true
+        },
+        "betterUploadButton": {
+            "enabled": true
+        },
+        "betterYoutubeEmbeds": {
+            "enabled": true
+        },
+        "biggerStreamPreview": {
+            "enabled": true
+        },
+        "blurNsfw": {
+            "enabled": true
+        },
+        "callTimer": {
+            "enabled": true
+        },
+        "characterCounter": {
+            "enabled": true
+        },
+        "clearURLs": {
+            "enabled": true
+        },
+        "clientTheme": {
+            "enabled": true
+        },
+        "colorSighted": {
+            "enabled": true
+        },
+        "consoleJanitor": {
+            "enabled": true
+        },
+        "consoleShortcuts": {
+            "enabled": true
+        },
+        "copyEmojiMarkdown": {
+            "enabled": true
+        },
+        "copyFileContents": {
+            "enabled": true
+        },
+        "copyUserURLs": {
+            "enabled": true
+        },
+        "crashHandler": {
+            "enabled": true
+        },
+        "customCommands": {
+            "enabled": true
+        },
+        "customIdle": {
+            "enabled": true
+        },
+        "customRPC": {
+            "enabled": true
+        },
+        "dearrow": {
+            "enabled": true
+        },
+        "decor": {
+            "enabled": true
+        },
+        "devCompanion": {
+            "enabled": true
+        },
+        "directFileDownload": {
+            "enabled": true
+        },
+        "disableCallIdle": {
+            "enabled": true
+        },
+        "dontRoundMyTimestamps": {
+            "enabled": true
+        },
+        "editUsers": {
+            "enabled": true
+        },
+        "experiments": {
+            "enabled": true
+        },
+        "expressionManager": {
+            "enabled": true
+        },
+        "f8break": {
+            "enabled": true
+        },
+        "fakeNitro": {
+            "enabled": true
+        },
+        "fakeProfileThemes": {
+            "enabled": true
+        },
+        "favEmojiFirst": {
+            "enabled": true
+        },
+        "fixCodeblockGap": {
+            "enabled": true
+        },
+        "fixImagesQuality": {
+            "enabled": true
+        },
+        "fixSpotifyEmbeds": {
+            "enabled": true
+        },
+        "forceOwnerCrown": {
+            "enabled": true
+        },
+        "friendInvites": {
+            "enabled": true
+        },
+        "fullSearchContext": {
+            "enabled": true
+        },
+        "gameActivityToggle": {
+            "enabled": true
+        },
+        "gifPaste": {
+            "enabled": true
+        },
+        "gifProviderSwitcher": {
+            "enabled": true
+        },
+        "greetStickerPicker": {
+            "enabled": true
+        },
+        "showHiddenChannels": {
+            "enabled": true
+        },
+        "hideAttachments": {
+            "enabled": true
+        },
+        "iLoveSpam": {
+            "enabled": true
+        },
+        "ignoreActivities": {
+            "enabled": true
+        },
+        "imageFilename": {
+            "enabled": true
+        },
+        "imageLink": {
+            "enabled": true
+        },
+        "imageZoom": {
+            "enabled": true
+        },
+        "implicitRelationships": {
+            "enabled": true
+        },
+        "ircColors": {
+            "enabled": true
+        },
+        "jumpToTop": {
+            "enabled": true
+        },
+        "keepCurrentChannel": {
+            "enabled": true
+        },
+        "loadingQuotes": {
+            "enabled": true
+        },
+        "memberCount": {
+            "enabled": true
+        },
+        "mentionAvatars": {
+            "enabled": true
+        },
+        "messageClickActions": {
+            "enabled": true
+        },
+        "messageLatency": {
+            "enabled": true
+        },
+        "messageLinkEmbeds": {
+            "enabled": true
+        },
+        "messageLogger": {
+            "enabled": true
+        },
+        "moreQuickReactions": {
+            "enabled": true
+        },
+        "musicRichPresence": {
+            "enabled": true
+        },
+        "mutedServersActivityBadge": {
+            "enabled": true
+        },
+        "mutualGroupDMs": {
+            "enabled": true
+        },
+        "newGuildSettings": {
+            "enabled": true
+        },
+        "noBlockedMessages": {
+            "enabled": true
+        },
+        "noDevtoolsWarning": {
+            "enabled": true
+        },
+        "noF1": {
+            "enabled": true
+        },
+        "noMaskedUrlPaste": {
+            "enabled": true
+        },
+        "noMiddleClickPaste": {
+            "enabled": true
+        },
+        "noMosaic": {
+            "enabled": true
+        },
+        "noOnboardingDelay": {
+            "enabled": true
+        },
+        "noPendingCount": {
+            "enabled": true
+        },
+        "noProfileThemes": {
+            "enabled": true
+        },
+        "noReplyMention": {
+            "enabled": true
+        },
+        "noServerEmojis": {
+            "enabled": true
+        },
+        "noSystemBadge": {
+            "enabled": true
+        },
+        "noTypingAnimation": {
+            "enabled": true
+        },
+        "noUnblockToJump": {
+            "enabled": true
+        },
+        "notificationVolume": {
+            "enabled": true
+        },
+        "onePingPerDM": {
+            "enabled": true
+        },
+        "oneko": {
+            "enabled": true
+        },
+        "openInApp": {
+            "enabled": true
+        },
+        "overrideForumDefaults": {
+            "enabled": true
+        },
+        "pauseInvitesForever": {
+            "enabled": true
+        },
+        "permissionFreeWill": {
+            "enabled": true
+        },
+        "permissionsViewer": {
+            "enabled": true
+        },
+        "petpet": {
+            "enabled": true
+        },
+        "pictureInPicture": {
+            "enabled": true
+        },
+        "pinDms": {
+            "enabled": true
+        },
+        "plainFolderIcon": {
+            "enabled": true
+        },
+        "platformIndicators": {
+            "enabled": true
+        },
+        "previewMessage": {
+            "enabled": true
+        },
+        "quickMention": {
+            "enabled": true
+        },
+        "quickReply": {
+            "enabled": true
+        },
+        "reactErrorDecoder": {
+            "enabled": true
+        },
+        "readAllNotificationsButton": {
+            "enabled": true
+        },
+        "relationshipNotifier": {
+            "enabled": true
+        },
+        "replaceGoogleSearch": {
+            "enabled": true
+        },
+        "replyTimestamp": {
+            "enabled": true
+        },
+        "revealAllSpoilers": {
+            "enabled": true
+        },
+        "reverseImageSearch": {
+            "enabled": true
+        },
+        "reviewDB": {
+            "enabled": true
+        },
+        "roleColorEverywhere": {
+            "enabled": true
+        },
+        "secretRingTone": {
+            "enabled": true
+        },
+        "sendTimestamps": {
+            "enabled": true
+        },
+        "serverInfo": {
+            "enabled": true
+        },
+        "serverListIndicators": {
+            "enabled": true
+        },
+        "shikiCodeblocks": {
+            "enabled": true
+        },
+        "showAllMessageButtons": {
+            "enabled": true
+        },
+        "showConnections": {
+            "enabled": true
+        },
+        "showHiddenThings": {
+            "enabled": true
+        },
+        "showMeYourName": {
+            "enabled": true
+        },
+        "showTimeoutDuration": {
+            "enabled": true
+        },
+        "silentMessageToggle": {
+            "enabled": true
+        },
+        "silentTyping": {
+            "enabled": true
+        },
+        "sortFriendRequests": {
+            "enabled": true
+        },
+        "spotifyControls": {
+            "enabled": true
+        },
+        "spotifyCrack": {
+            "enabled": true
+        },
+        "spotifyShareCommands": {
+            "enabled": true
+        },
+        "startupTimings": {
+            "enabled": true
+        },
+        "stickerPaste": {
+            "enabled": true
+        },
+        "streamerModeOnStream": {
+            "enabled": true
+        },
+        "superReactionTweaks": {
+            "enabled": true
+        },
+        "textReplace": {
+            "enabled": true
+        },
+        "themeAttributes": {
+            "enabled": true
+        },
+        "translate": {
+            "enabled": true
+        },
+        "typingIndicator": {
+            "enabled": true
+        },
+        "typingTweaks": {
+            "enabled": true
+        },
+        "usrbg": {
+            "enabled": true
+        },
+        "unindent": {
+            "enabled": true
+        },
+        "unlockedAvatarZoom": {
+            "enabled": true
+        },
+        "unsuppressEmbeds": {
+            "enabled": true
+        },
+        "userMessagesPronouns": {
+            "enabled": true
+        },
+        "validReply": {
+            "enabled": true
+        },
+        "validUser": {
+            "enabled": true
+        },
+        "vcDoubleClick": {
+            "enabled": true
+        },
+        "vencordToolbox": {
+            "enabled": true
+        },
+        "viewIcons": {
+            "enabled": true
+        },
+        "viewRaw": {
+            "enabled": true
+        },
+        "userVoiceShow": {
+            "enabled": true
+        },
+        "vcNarrator": {
+            "enabled": true
+        },
+        "voiceDownload": {
+            "enabled": true
+        },
+        "voiceMessages": {
+            "enabled": true
+        },
+        "volumeBooster": {
+            "enabled": true
+        },
+        "whoReacted": {
+            "enabled": true
+        },
+        "xsOverlay": {
+            "enabled": true
+        }
+    }
+}

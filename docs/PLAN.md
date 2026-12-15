@@ -28,6 +28,14 @@ These are fixed, and the rest of this file follows them.
 | Phoenix | Finish Electron parity first; Phoenix when a build can be tested |
 | New plugins | MessageDrafts, ChannelNotes, QuickSwitcherPlus first, then more |
 | Settings window | Stays the Electron window |
+| Binary name | `RiftCordInstaller`, one word, in the repo root build output |
+| Installer size | Grow with features, never with padding |
+| Third-party plugins | Folders in the data folder, loaded at runtime, optional `plugin.json` |
+| "More" per plugin | Extra options, plus one extra behaviour that Vencord does not have |
+| Plugin start | One idle slot at a time, to keep RAM low |
+| README | Rewritten for people who want to install it |
+| First work inside the repo | Assets, tests, presets, example themes, catalogue page, Phoenix crate |
+| First "more" group | MessageLogger, FakeNitro, SpotifyControls, VoiceMessages, ServerInfo |
 
 ## 2. What "remix" means here
 
@@ -100,7 +108,7 @@ one line.
 
 ## 5. Phoenix mode
 
-`riftcord doctor` already finds the Phoenix data folder (it is on this PC now).
+`RiftCordInstaller doctor` already finds the Phoenix data folder (it is on this PC now).
 Phoenix is Rust and GPUI, so there is no JavaScript to patch. The plan keeps two
 layers, and the second one waits for a release build:
 
@@ -137,22 +145,22 @@ no admin rights, no certificate, no build that differs per OS.
 
 | OS | Package | Notes |
 | --- | --- | --- |
-| Windows | `.zip` with `riftcord.exe` and `install.cmd` | unsigned, SmartScreen shows a warning |
+| Windows | `.zip` with `RiftCordInstaller.exe` and `install.cmd` | unsigned, SmartScreen shows a warning |
 | Linux | `.tar.gz` with `install.sh` | no root needed, user install |
 | macOS | `.tar.gz` with `install.sh` | unsigned, so right-click > Open the first time |
 
-`riftcord install` stays the one action that touches Discord. An uninstall
-always puts `app.asar` back. A native installer for any OS is a later step, and
-only if the portable package turns out to be awkward for people.
+`RiftCordInstaller install` stays the one action that touches Discord. An
+uninstall always puts `app.asar` back. A native installer for any OS is a later
+step, and only if the portable package turns out to be awkward for people.
 
 ## 8. Binary size
 
-The release binary is **570 KB** and it runs. It is not a stub:
+The release binary carries all 161 plugins and it runs. It is not a stub:
 
 ```
-$ ./target/release/riftcord.exe version
+$ ./target/release/RiftCordInstaller.exe version
 RiftCord 0.1.0
-$ ./target/release/riftcord.exe doctor
+$ ./target/release/RiftCordInstaller.exe doctor
 Discord  engine: phoenix ...
 Discord  engine: electron  version: 1.0.9273  state: Vencord
 Vencord settings: C:\Users\Panda\AppData\Roaming\Vencord\settings\settings.json

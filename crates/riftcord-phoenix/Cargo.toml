@@ -1,0 +1,10 @@
+[package]
+name = "riftcord-phoenix"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Phoenix-side payload rules and the proxy plan for RiftCord"
+
+[dependencies]
+riftcord-core = { path = "../riftcord-core" }

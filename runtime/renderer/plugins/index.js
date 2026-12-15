@@ -40,16 +40,50 @@ function folders(root) {
     return out;
 }
 
+/** Read an optional plugin.json next to index.js. A third-party plugin can
+ *  keep its name, version and author there instead of in the code. */
+function readManifest(folder) {
+    const file = path.join(folder, "plugin.json");
+    if (!fs.existsSync(file)) return null;
+    try {
+        const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+        return manifest && typeof manifest === "object" ? manifest : null;
+    } catch (error) {
+        console.error("[RiftCord] bad plugin.json in", folder, String(error));
+        return null;
+    }
+}
+
 function loadOne(file) {
+    const folder = path.dirname(file);
     try {
         const plugin = require(file);
-        if (!plugin || typeof plugin.name !== "string" || !plugin.name) {
+        if (!plugin || typeof plugin !== "object") {
+            console.error("[RiftCord] plugin exports nothing:", file);
+            return null;
+        }
+
+        // A manifest fills in what the module leaves empty.
+        const manifest = readManifest(folder);
+        if (manifest) {
+            if (!plugin.name && typeof manifest.id === "string") plugin.name = manifest.id;
+            if (!plugin.displayName && typeof manifest.displayName === "string") {
+                plugin.displayName = manifest.displayName;
+            }
+            if (!plugin.description && typeof manifest.description === "string") {
+                plugin.description = manifest.description;
+            }
+            if (!plugin.authors && Array.isArray(manifest.authors)) plugin.authors = manifest.authors;
+            if (manifest.version) plugin.version = manifest.version;
+        }
+
+        if (typeof plugin.name !== "string" || !plugin.name) {
             console.error("[RiftCord] plugin has no name:", file);
             return null;
         }
         // The settings key is the id. The folder name is the display name.
         if (!plugin.displayName) {
-            plugin.displayName = path.basename(path.dirname(file));
+            plugin.displayName = path.basename(folder);
         }
         return plugin;
     } catch (error) {

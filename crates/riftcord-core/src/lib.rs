@@ -8,6 +8,7 @@ pub mod install;
 pub mod json;
 pub mod paths;
 pub mod payload;
+pub mod preset;
 
 pub use detect::{find_all, Channel, Engine, Install};
 pub use install::{inspect, install, uninstall, InstallOptions, State};

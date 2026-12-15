@@ -14,22 +14,38 @@
  *    and puts a normal link to the image in its place, with the size and the
  *    name the user chose.
  *
+ * What RiftCord adds on top of Vencord:
+ *   * a local fallback for a custom emoji picture that fails to load: the
+ *     picture is replaced with its text code, so the message still reads;
+ *   * four options Vencord does not have: linkOnlyMode, hideNitroUpsell,
+ *     clampSizes and stickerFallbackText.
+ *
  * Note: nothing here claims the account has Nitro. Other people see links.
  */
 
 const DEFAULT_EMOJI_SIZE = 48;
 const DEFAULT_STICKER_SIZE = 160;
+const MIN_SIZE = 16;
+const MAX_SIZE = 512;
+const EMOJI_URL = /^https?:\/\/cdn\.discordapp\.com\/emojis\/(\d+)\.(png|gif|webp)/i;
 
 module.exports = {
     name: "fakeNitro",
     displayName: "FakeNitro",
-    description: "Sends fake emoji and stickers, and unlocks client themes, app icons and stream quality.",
+    description: "Sends fake emoji and stickers, unlocks client themes, app icons and stream quality, and falls back to text when an emoji picture fails.",
     authors: ["Arjix", "D3SOX", "Vendicated", "fawn", "captain", "Nuckyz", "AutumnVN", "sadan"],
 
     start(ctx) {
         const webpack = ctx.webpack;
         const on = (key, fallback) => !!ctx.option(key, fallback);
-        const size = (key, fallback) => Number(ctx.option(key, fallback)) || fallback;
+
+        /** A size that Discord accepts. Out of range values are pulled back in. */
+        const size = (key, fallback) => {
+            const raw = Number(ctx.option(key, fallback));
+            const value = Number.isFinite(raw) && raw > 0 ? Math.round(raw) : fallback;
+            if (!on("clampSizes", true)) return value;
+            return Math.max(MIN_SIZE, Math.min(MAX_SIZE, value));
+        };
 
         // --- 1. Premium flags ------------------------------------------
 
@@ -86,8 +102,10 @@ module.exports = {
             return template.split("{{NAME}}").join(name);
         };
 
-        const wrapLink = (url, name) =>
-            on("useHyperLinks", true) ? "[" + linkText(name) + "](" + url + ")" : url;
+        const wrapLink = (url, name) => {
+            if (on("linkOnlyMode", false)) return url;
+            return on("useHyperLinks", true) ? "[" + linkText(name) + "](" + url + ")" : url;
+        };
 
         /** True when the account cannot use this emoji without Nitro. */
         const emojiNeedsNitro = (id, animated) => {
@@ -141,8 +159,18 @@ module.exports = {
                 sticker = null;
             }
 
-            const stickerSize = size("stickerSize", DEFAULT_STICKER_SIZE);
             const name = (sticker && sticker.name) || "Sticker";
+
+            // A sticker the store cannot name may not load either. In that case
+            // a short text is better than a broken picture.
+            if (!sticker && on("stickerFallbackText", true)) {
+                const fallback = "[sticker]";
+                payload.content = payload.content ? payload.content + " " + fallback : fallback;
+                ids.length = 0;
+                return;
+            }
+
+            const stickerSize = size("stickerSize", DEFAULT_STICKER_SIZE);
             const url =
                 "https://media.discordapp.net/stickers/" + id + ".png" +
                 "?size=" + stickerSize + "&name=" + encodeURIComponent(name) + "&lossless=true";
@@ -185,9 +213,58 @@ module.exports = {
             { onTimeout: () => ctx.log("message actions not found; sending bypass is off") }
         );
 
+        // --- 3. Local emoji picture fallback ----------------------------
+
+        const emojiName = url => {
+            try {
+                return new URL(url).searchParams.get("name");
+            } catch {
+                return null;
+            }
+        };
+
+        /** A custom emoji picture that did not load becomes its text code. */
+        function onImageError(event) {
+            try {
+                const image = event.target;
+                if (!image || image.tagName !== "IMG") return;
+                const source = image.currentSrc || image.src || "";
+                if (!EMOJI_URL.test(source)) return;
+
+                const code = ":" + (emojiName(source) || "emoji") + ":";
+                const span = document.createElement("span");
+                span.className = "riftcord-fakenitro-emoji";
+                span.textContent = code;
+                span.title = "The emoji picture did not load. RiftCord shows its code instead.";
+                image.replaceWith(span);
+            } catch (error) {
+                ctx.log("emoji fallback failed:", String(error));
+            }
+        }
+
+        document.addEventListener("error", onImageError, true);
+
+        ctx.css(
+            "fakenitro",
+            [
+                ".riftcord-fakenitro-emoji{color:inherit;font-style:italic;opacity:.8}",
+                "html.riftcord-hide-nitro-upsell [class*=\"premiumPromotion\"],",
+                "html.riftcord-hide-nitro-upsell [class*=\"nitroUpsell\"],",
+                "html.riftcord-hide-nitro-upsell [aria-label=\"Nitro\"][class*=\"upsell\"]{display:none!important}",
+                "html.riftcord-hide-nitro-upsell [class*=\"sidebar\"][class*=\"premium\"]{display:none!important}"
+            ].join("")
+        );
+
+        const hideUpsell = on("hideNitroUpsell", false);
+        if (hideUpsell) document.documentElement.classList.add("riftcord-hide-nitro-upsell");
+
         return () => {
             cancelFlags();
             cancelSend();
+            document.removeEventListener("error", onImageError, true);
+            document.documentElement.classList.remove("riftcord-hide-nitro-upsell");
+            for (const span of document.querySelectorAll(".riftcord-fakenitro-emoji")) span.remove();
+            ctx.removeCss("fakenitro");
         };
     }
 };

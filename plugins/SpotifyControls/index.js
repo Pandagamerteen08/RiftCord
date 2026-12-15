@@ -11,6 +11,10 @@
  *      track, the position and the repeat/shuffle state.
  *   2. It puts its own player above the account panel with plain DOM.
  * Controls call the Spotify API module that Discord already loaded.
+ *
+ * RiftCord extras (not in Vencord):
+ *   options `refreshMs`, `showAlbumArt`, `compactMode`, `showDeviceName`
+ *   behaviour: a copy button that puts the track link on the clipboard
  */
 
 const API_BASE = "https://api.spotify.com/v1/me/player";
@@ -22,7 +26,9 @@ const ICON = {
     prev: "M7 6c.55 0 1 .45 1 1v10c0 .55-.45 1-1 1s-1-.45-1-1V7c0-.55.45-1 1-1zm3.66 6.82l5.77 4.07c.66.47 1.58-.01 1.58-.82V7.93c0-.81-.91-1.28-1.58-.82l-5.77 4.07c-.57.4-.57 1.24 0 1.64z",
     next: "M7.58 16.89l5.77-4.07c.56-.4.56-1.24 0-1.63L7.58 7.11C6.91 6.65 6 7.12 6 7.93v8.14c0 .81.91 1.28 1.58.82zM16 7v10c0 .55.45 1 1 1s1-.45 1-1V7c0-.55-.45-1-1-1s-1 .45-1 1z",
     repeat: "M7 7h10v1.79c0 .45.54.67.85.35l2.79-2.79c.2-.2.2-.51 0-.71l-2.79-2.79c-.31-.31-.85-.09-.85.36V5H6c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1s1-.45 1-1V7zm10 10H7v-1.79c0-.45-.54-.67-.85-.35l-2.79 2.79c-.2.2-.2.51 0 .71l2.79 2.79c.31.31.85.09.85-.36V19h11c.55 0 1-.45 1-1v-4c0-.55-.45-1-1-1s-1 .45-1 1v3z",
-    shuffle: "M10.59 9.17L6.12 4.7c-.39-.39-1.02-.39-1.41 0-.39.39-.39 1.02 0 1.41l4.46 4.46 1.42-1.4zm4.76-4.32l1.19 1.19L4.7 17.88c-.39.39-.39 1.02 0 1.41.39.39 1.02.39 1.41 0L17.96 7.46l1.19 1.19c.31.31.85.09.85-.36V4.5c0-.28-.22-.5-.5-.5h-3.79c-.45 0-.67.54-.36.85zm-.52 8.56l-1.41 1.41 3.13 3.13-1.2 1.2c-.31.31-.09.85.36.85h3.79c.28 0 .5-.22.5-.5v-3.79c0-.45-.54-.67-.85-.35l-1.19 1.19-3.13-3.14z"
+    shuffle: "M10.59 9.17L6.12 4.7c-.39-.39-1.02-.39-1.41 0-.39.39-.39 1.02 0 1.41l4.46 4.46 1.42-1.4zm4.76-4.32l1.19 1.19L4.7 17.88c-.39.39-.39 1.02 0 1.41.39.39 1.02.39 1.41 0L17.96 7.46l1.19 1.19c.31.31.85.09.85-.36V4.5c0-.28-.22-.5-.5-.5h-3.79c-.45 0-.67.54-.36.85zm-.52 8.56l-1.41 1.41 3.13 3.13-1.2 1.2c-.31.31-.09.85.36.85h3.79c.28 0 .5-.22.5-.5v-3.79c0-.45-.54-.67-.85-.35l-1.19 1.19-3.13-3.14z",
+    // RiftCord: Material "link" path, for the copy button.
+    link: "M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"
 };
 
 const panelState = {
@@ -72,6 +78,14 @@ module.exports = {
         let mountTimer = null;
         let dragging = false;
 
+        // RiftCord extras. Every default keeps the player as it was.
+        const ui = {
+            refreshMs: Math.max(250, Number(ctx.option("refreshMs", 1000)) || 1000),
+            showAlbumArt: ctx.option("showAlbumArt", true) !== false,
+            compactMode: !!ctx.option("compactMode", false),
+            showDeviceName: !!ctx.option("showDeviceName", false)
+        };
+
         /* --- Discord modules ---------------------------------------------- */
 
         // The Spotify API wrapper has get, post and put, and takes
@@ -118,6 +132,48 @@ module.exports = {
                 ctx.log("SpotifyControls:", method, route, "threw:", String(error));
                 return Promise.resolve();
             }
+        }
+
+        /** Copy text, with a fallback for a window where the clipboard API is blocked. */
+        function copyText(text) {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                return navigator.clipboard.writeText(text).catch(() => writeWithArea(text));
+            }
+            writeWithArea(text);
+            return Promise.resolve();
+        }
+
+        function writeWithArea(text) {
+            const area = document.createElement("textarea");
+            area.value = text;
+            area.style.position = "fixed";
+            area.style.opacity = "0";
+            document.body.appendChild(area);
+            area.select();
+            try {
+                document.execCommand("copy");
+            } catch {
+                /* nothing else to try */
+            }
+            area.remove();
+        }
+
+        /** RiftCord extra: the plain link to the track that is playing. */
+        function trackLink(track) {
+            if (!track) return null;
+            if (track.id) return "https://open.spotify.com/track/" + track.id;
+            if (track.uri) return "https://open.spotify.com/track/" + String(track.uri).split(":").pop();
+            return null;
+        }
+
+        function copyTrackLink() {
+            const link = trackLink(panelState.track);
+            if (!link) {
+                ctx.log("SpotifyControls: no track to copy");
+                return;
+            }
+            copyText(link);
+            ctx.log("SpotifyControls: copied", link);
         }
 
         function openExternal(path) {
@@ -191,6 +247,7 @@ module.exports = {
                 '<div class="rc-sp-meta">',
                 '<div class="rc-sp-title"></div>',
                 '<div class="rc-sp-artists"></div>',
+                '<div class="rc-sp-device"></div>',
                 "</div></div>",
                 '<div class="rc-sp-seek">',
                 '<span class="rc-sp-time rc-sp-left">0:00</span>',
@@ -203,6 +260,7 @@ module.exports = {
                 '<button data-act="toggle" title="Play or pause">' + svg(ICON.play, "play") + "</button>",
                 '<button data-act="next" title="Next">' + svg(ICON.next, "next") + "</button>",
                 '<button data-act="repeat" title="Repeat">' + svg(ICON.repeat, "repeat") + "</button>",
+                '<button data-act="copy" title="Copy track link">' + svg(ICON.link, "copy track link") + "</button>",
                 "</div>"
             ].join("");
 
@@ -222,6 +280,7 @@ module.exports = {
                 else if (act === "next") controls.next();
                 else if (act === "toggle") controls.toggle();
                 else if (act === "repeat") controls.setRepeat(nextRepeat());
+                else if (act === "copy") copyTrackLink();
             });
 
             const range = root.querySelector(".rc-sp-range");
@@ -259,12 +318,21 @@ module.exports = {
             const track = panelState.track;
             root.classList.toggle("rc-sp-hidden", !track);
             root.classList.toggle("rc-sp-hover-only", !!ctx.option("hoverControls", false));
+            root.classList.toggle("rc-sp-compact", ui.compactMode);
+            root.classList.toggle("rc-sp-no-art", !ui.showAlbumArt);
             if (!track) return;
 
             const art = root.querySelector(".rc-sp-art");
             const image = track.album && track.album.image ? track.album.image.url : "";
-            if (image && art.src !== image) art.src = image;
+            if (ui.showAlbumArt && image && art.src !== image) art.src = image;
             art.title = track.album ? track.album.name : "";
+
+            // RiftCord extra: name the device that is playing, when asked.
+            const deviceLine = root.querySelector(".rc-sp-device");
+            deviceLine.textContent =
+                ui.showDeviceName && panelState.device
+                    ? String(panelState.device.name || panelState.device.id || "")
+                    : "";
 
             root.querySelector(".rc-sp-title").textContent = track.name;
             root.querySelector(".rc-sp-artists").textContent = (track.artists || [])
@@ -315,6 +383,13 @@ module.exports = {
                     ".rc-sp-title{font-weight:600;white-space:nowrap;overflow:hidden;",
                     "text-overflow:ellipsis;cursor:pointer}",
                     ".rc-sp-artists{opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+                    ".rc-sp-device{font-size:10px;opacity:.55;white-space:nowrap;overflow:hidden;",
+                    "text-overflow:ellipsis}",
+                    ".rc-sp-device:empty{display:none}",
+                    ".rc-sp-compact{margin:0 6px 4px;padding:5px}",
+                    ".rc-sp-compact .rc-sp-seek{display:none}",
+                    ".rc-sp-compact .rc-sp-art{width:24px;height:24px}",
+                    ".rc-sp-no-art .rc-sp-art{display:none}",
                     ".rc-sp-seek{display:flex;align-items:center;gap:6px}",
                     ".rc-sp-time{font-size:10px;opacity:.7;min-width:28px;text-align:center}",
                     ".rc-sp-range{flex:1;height:3px;appearance:none;border-radius:2px;",
@@ -374,7 +449,7 @@ module.exports = {
         mountTimer = setInterval(mount, 2000);
         timer = setInterval(() => {
             if (panelState.isPlaying) render();
-        }, 1000);
+        }, ui.refreshMs);
 
         render();
 

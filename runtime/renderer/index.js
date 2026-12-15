@@ -177,14 +177,56 @@
         return false;
     }
 
+    // --- Start queue --------------------------------------------------------
+    // Starting every enabled plugin on one frame makes a spike in memory and
+    // in CPU before Discord has drawn its first screen. Plugins now start one
+    // idle slot at a time: Discord draws first, the plugins fill in behind it.
+
+    const pending = new Map();
+    let pumping = false;
+
+    function pumpQueue() {
+        if (pumping || pending.size === 0) return;
+        pumping = true;
+
+        const step = deadline => {
+            while (pending.size > 0) {
+                const left = deadline && typeof deadline.timeRemaining === "function"
+                    ? deadline.timeRemaining()
+                    : 16;
+                if (left < 2) break;
+                const next = pending.entries().next().value;
+                pending.delete(next[0]);
+                if (!active.has(next[0])) startPlugin(next[1]);
+            }
+            if (pending.size > 0) schedule();
+            else pumping = false;
+        };
+
+        const schedule = () => {
+            if (typeof requestIdleCallback === "function") {
+                requestIdleCallback(step, { timeout: 500 });
+            } else {
+                setTimeout(() => step(null), 16);
+            }
+        };
+
+        schedule();
+    }
+
     function applySettings(next) {
         store = next && typeof next === "object" ? next : { plugins: {} };
         for (const plugin of plugins) {
             const entry = settingsEntry(plugin);
             const enabled = !!(entry && entry.enabled);
-            if (enabled) startPlugin(plugin);
-            else stopPlugin(plugin.name);
+            if (enabled) {
+                if (!active.has(plugin.name)) pending.set(plugin.name, plugin);
+            } else {
+                pending.delete(plugin.name);
+                stopPlugin(plugin.name);
+            }
         }
+        pumpQueue();
     }
 
     // Tell the settings window what exists, and keep it in step.
