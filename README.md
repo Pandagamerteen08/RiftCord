@@ -11,8 +11,10 @@ RiftCord is free software under the GPL-3.0-or-later licence.
 * Adds the RiftCord loader to Electron Discord, and removes it cleanly.
 * Keeps the original `app.asar` safe, so removal always brings Discord back.
 * Loads plugins and applies changes while Discord runs.
-* Built-in plugins: `quickCss`, `themes`, `enableDevtools`,
+* Built-in features: `quickCss`, `themes`, `enableDevtools`,
   `disableBackgroundOptimization`, `winCtrlQ`.
+* 24 ported Vencord plugins in `plugins/`, one folder each. See
+  [docs/NAMES.md](docs/NAMES.md) for the name of every one.
 * Opens a settings window with plugin switches.
 * Imports plugin switches from Vencord, Equicord or Vesktop.
 * Safe mode, so one bad plugin cannot lock you out of Discord.
@@ -22,6 +24,16 @@ RiftCord is free software under the GPL-3.0-or-later licence.
 * Phoenix mode. The POST/PUT proxy and the in-process hooks come next.
 * The rest of the Vencord plugins. See [docs/PARITY.md](docs/PARITY.md).
 * Plugin install from a list inside the settings window.
+
+## Plugins
+
+`plugins/<Name>/index.js` is one plugin. The folder name is what you see in
+the settings window. The name inside the file (`messageLogger`) is the key in
+`settings.json`, so a Vencord settings file still applies.
+
+A plugin exports `{ name, displayName, description, authors, start(ctx) }`.
+`start` returns a cleanup function. A new plugin goes in `plugins/`, then in
+`payload::PLUGINS` in `crates/riftcord-core/src/payload.rs`.
 
 ## Build
 

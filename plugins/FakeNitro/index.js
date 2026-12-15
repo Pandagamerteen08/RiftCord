@@ -1,0 +1,193 @@
+"use strict";
+/*
+ * RiftCord port of Vencord's FakeNitro plugin.
+ * Original: Vencord, GPL-3.0-or-later. This file is GPL-3.0-or-later.
+ *
+ * Two parts:
+ *
+ * 1. Premium flags. Discord asks a store "can this account do X". Those
+ *    answers are replaced, so client themes, app icons, stream quality and
+ *    custom stickers behave as if the account had Nitro.
+ *
+ * 2. Fake emoji and stickers. Discord refuses to send an emoji or a sticker
+ *    the account may not use. RiftCord rewrites the message before it is sent
+ *    and puts a normal link to the image in its place, with the size and the
+ *    name the user chose.
+ *
+ * Note: nothing here claims the account has Nitro. Other people see links.
+ */
+
+const DEFAULT_EMOJI_SIZE = 48;
+const DEFAULT_STICKER_SIZE = 160;
+
+module.exports = {
+    name: "fakeNitro",
+    displayName: "FakeNitro",
+    description: "Sends fake emoji and stickers, and unlocks client themes, app icons and stream quality.",
+    authors: ["Arjix", "D3SOX", "Vendicated", "fawn", "captain", "Nuckyz", "AutumnVN", "sadan"],
+
+    start(ctx) {
+        const webpack = ctx.webpack;
+        const on = (key, fallback) => !!ctx.option(key, fallback);
+        const size = (key, fallback) => Number(ctx.option(key, fallback)) || fallback;
+
+        // --- 1. Premium flags ------------------------------------------
+
+        const flags = [
+            ["canUseCustomStickersEverywhere", () => on("enableStickerBypass", true)],
+            ["canStreamQuality", () => on("enableStreamQualityBypass", true)],
+            ["canUseHighVideoUploadQuality", () => on("enableStreamQualityBypass", true)],
+            ["canUseClientThemes", () => true],
+            ["canUsePremiumAppIcons", () => true]
+        ];
+
+        const cancelFlags = ctx.waitFor(
+            () => webpack.findByProps("canUseCustomStickersEverywhere", "canStreamQuality"),
+            premium => {
+                for (const [key, allowed] of flags) {
+                    try {
+                        ctx.patch(premium, key, { instead: () => allowed() });
+                    } catch (error) {
+                        ctx.log("cannot patch", key, String(error));
+                    }
+                }
+                ctx.log("premium flags replaced");
+            },
+            { onTimeout: () => ctx.log("premium flag store not found; premium bypass is off") }
+        );
+
+        // --- 2. Message rewrite ----------------------------------------
+
+        const me = () => {
+            const UserStore = webpack.findByProps("getUser", "getCurrentUser");
+            try {
+                return (UserStore && UserStore.getCurrentUser()) || null;
+            } catch {
+                return null;
+            }
+        };
+
+        const premiumType = () => {
+            const user = me();
+            return user && typeof user.premiumType === "number" ? user.premiumType : 0;
+        };
+
+        const currentGuildId = () => {
+            const GuildStore = webpack.findByProps("getGuildId", "getLastSelectedGuildId");
+            try {
+                return (GuildStore && GuildStore.getGuildId()) || null;
+            } catch {
+                return null;
+            }
+        };
+
+        const linkText = name => {
+            const template = String(ctx.option("hyperLinkText", "{{NAME}}"));
+            return template.split("{{NAME}}").join(name);
+        };
+
+        const wrapLink = (url, name) =>
+            on("useHyperLinks", true) ? "[" + linkText(name) + "](" + url + ")" : url;
+
+        /** True when the account cannot use this emoji without Nitro. */
+        const emojiNeedsNitro = (id, animated) => {
+            const EmojiStore = webpack.findByProps("getCustomEmojiById", "getGuilds");
+            let emoji = null;
+            try {
+                emoji = EmojiStore ? EmojiStore.getCustomEmojiById(id) : null;
+            } catch {
+                emoji = null;
+            }
+
+            const type = premiumType();
+            const animatedEmoji = animated === "a" || !!(emoji && emoji.animated);
+
+            if (type >= 2) return false; // Nitro: Discord allows it.
+            if (animatedEmoji) return true; // Animated emoji needs Nitro.
+            if (!emoji || !emoji.guildId) return false;
+            return emoji.guildId !== currentGuildId();
+        };
+
+        const rewriteEmoji = content => {
+            if (!on("enableEmojiBypass", true)) return content;
+            const emojiSize = size("emojiSize", DEFAULT_EMOJI_SIZE);
+
+            return content.replace(/<(a?):(\w+):(\d+)>/g, (match, animated, name, id) => {
+                try {
+                    if (!emojiNeedsNitro(id, animated)) return match;
+                    const ext = animated === "a" ? "gif" : "png";
+                    const url =
+                        "https://cdn.discordapp.com/emojis/" + id + "." + ext +
+                        "?size=" + emojiSize + "&name=" + encodeURIComponent(name) + "&lossless=true";
+                    return wrapLink(url, name);
+                } catch (error) {
+                    ctx.log("emoji rewrite failed:", String(error));
+                    return match;
+                }
+            });
+        };
+
+        const rewriteSticker = payload => {
+            if (!on("enableStickerBypass", true)) return;
+            const ids = Array.isArray(payload.stickerIds) ? payload.stickerIds : null;
+            if (!ids || !ids.length) return;
+
+            const StickersStore = webpack.findByProps("getStickerById", "getPremiumPacks");
+            const id = ids[0];
+            let sticker = null;
+            try {
+                sticker = StickersStore ? StickersStore.getStickerById(id) : null;
+            } catch {
+                sticker = null;
+            }
+
+            const stickerSize = size("stickerSize", DEFAULT_STICKER_SIZE);
+            const name = (sticker && sticker.name) || "Sticker";
+            const url =
+                "https://media.discordapp.net/stickers/" + id + ".png" +
+                "?size=" + stickerSize + "&name=" + encodeURIComponent(name) + "&lossless=true";
+
+            const text = wrapLink(url, name);
+            payload.content = payload.content ? payload.content + " " + text : text;
+            ids.length = 0;
+        };
+
+        /** Rewrite every object argument that carries message content. */
+        const rewriteArgs = args => {
+            if (!on("transformEmojis", true) && !on("transformStickers", true)) return;
+            for (const arg of args) {
+                if (!arg || typeof arg !== "object") continue;
+
+                if (typeof arg.content === "string" && on("transformEmojis", true)) {
+                    const next = rewriteEmoji(arg.content);
+                    if (next !== arg.content) {
+                        arg.content = next;
+                        ctx.log("rewrote a message for FakeNitro");
+                    }
+                }
+
+                rewriteSticker(arg);
+            }
+        };
+
+        const cancelSend = ctx.waitFor(
+            () => webpack.findByProps("sendMessage", "editMessage"),
+            actions => {
+                for (const name of ["sendMessage", "editMessage"]) {
+                    try {
+                        ctx.patch(actions, name, { before: args => rewriteArgs(args) });
+                    } catch (error) {
+                        ctx.log("cannot patch", name, String(error));
+                    }
+                }
+                ctx.log("send and edit hooks ready");
+            },
+            { onTimeout: () => ctx.log("message actions not found; sending bypass is off") }
+        );
+
+        return () => {
+            cancelFlags();
+            cancelSend();
+        };
+    }
+};

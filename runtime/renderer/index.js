@@ -1,6 +1,12 @@
 "use strict";
 // Renderer bundle. Loaded from the preload script, so it runs in the page
 // with Node access and can also touch the DOM.
+//
+// Jobs:
+//   * find every plugin and tell the settings window what exists
+//   * start and stop plugins when a switch changes
+//   * give a plugin a small, safe set of tools (ctx)
+//   * keep the RiftCord button in the corner
 
 (function () {
     const native = window.RiftCordNative;
@@ -10,9 +16,13 @@
 
     const DATA = native.dataDir;
     const webpack = require("./webpack.js");
+    const patcher = require("./patcher.js");
+    const loadPlugins = require("./plugins/index.js");
 
     const active = new Map();
     const styles = new Map();
+    let store = { plugins: {} };
+    let reactModule = null;
 
     function log(...args) {
         console.log("[RiftCord]", ...args);
@@ -29,7 +39,7 @@
             if (!style) {
                 style = document.createElement("style");
                 style.dataset.riftcord = id;
-                document.head.appendChild(style);
+                (document.head || document.documentElement).appendChild(style);
                 styles.set(id, style);
             }
             style.textContent = text;
@@ -40,8 +50,53 @@
                 style.remove();
                 styles.delete(id);
             }
+        },
+        /** Discord's React module, or null while the app is still starting. */
+        react() {
+            if (reactModule) return reactModule;
+            reactModule =
+                webpack.findByProps("createElement", "useState") ||
+                webpack.findByProps("createElement", "Component") ||
+                null;
+            return reactModule;
         }
     };
+
+    /** One context per plugin, so a stop can undo everything it did. */
+    function makeContext(name) {
+        const undoS = [];
+        const pluginCtx = Object.create(context);
+
+        pluginCtx.plugin = name;
+        pluginCtx.patch = (target, key, handlers) => {
+            const unpatch = patcher.patch(target, key, handlers);
+            undoS.push(unpatch);
+            return unpatch;
+        };
+        pluginCtx.waitFor = (predicate, callback, options) => {
+            const cancel = patcher.waitFor(predicate, callback, options);
+            undoS.push(cancel);
+            return cancel;
+        };
+        pluginCtx.getOptions = () => {
+            const entry = store && store.plugins && store.plugins[name];
+            return entry && typeof entry === "object" ? entry : {};
+        };
+        pluginCtx.option = (key, fallback) => {
+            const entry = pluginCtx.getOptions();
+            return entry[key] === undefined ? fallback : entry[key];
+        };
+        pluginCtx.undo = () => {
+            for (const undo of undoS.reverse()) {
+                try {
+                    undo();
+                } catch (error) {
+                    log("undo failed:", name, String(error));
+                }
+            }
+        };
+        return pluginCtx;
+    }
 
     function waitForBody(callback) {
         if (document.body) {
@@ -56,58 +111,66 @@
         }, 50);
     }
 
+    const plugins = loadPlugins(DATA);
+
+    function describe() {
+        native.describePlugins(
+            plugins.map(plugin => ({
+                name: plugin.name,
+                displayName: plugin.displayName || plugin.name,
+                description: plugin.description || "",
+                authors: plugin.authors || []
+            }))
+        );
+    }
+
     function startPlugin(plugin) {
         if (active.has(plugin.name)) return;
+        const pluginCtx = makeContext(plugin.name);
+        let cleanup = null;
         try {
-            const cleanup = plugin.start(context);
-            active.set(plugin.name, typeof cleanup === "function" ? cleanup : () => {});
-            log("started", plugin.name);
+            cleanup = plugin.start(pluginCtx);
         } catch (error) {
             log("plugin failed:", plugin.name, String(error));
+            pluginCtx.undo();
+            return;
         }
+        active.set(plugin.name, () => {
+            if (typeof cleanup === "function") {
+                try {
+                    cleanup();
+                } catch (error) {
+                    log("cleanup failed:", plugin.name, String(error));
+                }
+            }
+            pluginCtx.undo();
+        });
+        log("started", plugin.name);
     }
 
     function stopPlugin(name) {
-        const cleanup = active.get(name);
-        if (!cleanup) return;
-        try {
-            cleanup();
-        } catch (error) {
-            log("cleanup failed:", name, String(error));
-        }
+        const undo = active.get(name);
+        if (!undo) return;
+        undo();
         active.delete(name);
         log("stopped", name);
     }
 
-    function applySettings(store) {
+    function applySettings(next) {
+        store = next && typeof next === "object" ? next : { plugins: {} };
         for (const plugin of plugins) {
-            const entry = (store && store.plugins && store.plugins[plugin.name]) || null;
+            const entry = (store.plugins && store.plugins[plugin.name]) || null;
             const enabled = !!(entry && entry.enabled);
             if (enabled) startPlugin(plugin);
             else stopPlugin(plugin.name);
         }
     }
 
-    const plugins = require("./plugins/index.js");
-
-    // Tell the settings window what exists.
-    native.describePlugins(
-        plugins.map(plugin => ({
-            name: plugin.name,
-            description: plugin.description || "",
-            authors: plugin.authors || []
-        }))
-    );
-
-    native.onSettingsChanged(store => {
-        applySettings(store);
-        native.describePlugins(
-            plugins.map(plugin => ({
-                name: plugin.name,
-                description: plugin.description || "",
-                authors: plugin.authors || []
-            }))
-        );
+    // Tell the settings window what exists, and keep it in step.
+    describe();
+    native.onSettingsChanged(next => {
+        applySettings(next);
+        describe();
     });
 
     function addButton() {

@@ -8,6 +8,9 @@ The stage column says when RiftCord gets it.
 * **Later** - batch 3 and after.
 * **Skip** - a web-only plugin. The desktop build has no use for it.
 
+Batch 1 shipped 24 plugins. Each one is a folder under `plugins/`, and the
+pair of names (folder name and settings id) is in [NAMES.md](NAMES.md).
+
 Core features that Vencord keeps outside the plugin folders are tracked at the
 end of this file.
 
@@ -20,8 +23,8 @@ end of this file.
 | alwaysTrust | Later |
 | anonymiseFileNames | Later |
 | arRPC.web | Skip (web) |
-| autoDndWhilePlaying.discordDesktop | Next |
-| betterFolders | Next |
+| autoDndWhilePlaying.discordDesktop | Shipped (`AutoDndWhilePlaying`) |
+| betterFolders | Shipped (`BetterFolders`) |
 | betterGifAltText | Later |
 | betterGifPicker | Later |
 | betterRoleContext | Later |
@@ -33,10 +36,10 @@ end of this file.
 | betterYoutubeEmbeds.desktop | Later |
 | biggerStreamPreview | Later |
 | blurNsfw | Later |
-| callTimer | Next |
+| callTimer | Shipped (`CallTimer`) |
 | characterCounter | Later |
 | clearURLs | Later |
-| clientTheme | Next |
+| clientTheme | Shipped (`ClientTheme`) |
 | colorSighted | Later |
 | consoleJanitor | Later |
 | consoleShortcuts | Later |
@@ -57,7 +60,7 @@ end of this file.
 | experiments | Later |
 | expressionManager | Later |
 | f8break | Later |
-| fakeNitro | Next |
+| fakeNitro | Shipped (`FakeNitro`) |
 | fakeProfileThemes | Later |
 | favEmojiFirst | Later |
 | fixCodeblockGap | Later |
@@ -85,8 +88,8 @@ end of this file.
 | mentionAvatars | Later |
 | messageClickActions | Later |
 | messageLatency | Later |
-| messageLinkEmbeds | Next |
-| messageLogger | Next |
+| messageLinkEmbeds | Shipped (`MessageLinkPreview`) |
+| messageLogger | Shipped (`MessageLogger`) |
 | moreQuickReactions | Later |
 | musicRichPresence | Later |
 | mutedServersActivityBadge | Later |
@@ -102,7 +105,7 @@ end of this file.
 | noOnboardingDelay | Later |
 | noPendingCount | Later |
 | noProfileThemes | Later |
-| noReplyMention | Next |
+| noReplyMention | Shipped (`NoReplyMention`) |
 | noServerEmojis | Later |
 | noSystemBadge.discordDesktop | Later |
 | noTypingAnimation | Later |
@@ -114,12 +117,12 @@ end of this file.
 | overrideForumDefaults | Later |
 | pauseInvitesForever | Later |
 | permissionFreeWill | Later |
-| permissionsViewer | Next |
-| petpet | Next |
+| permissionsViewer | Shipped (`PermissionViewer`) |
+| petpet | Shipped (`PetPet`) |
 | pictureInPicture | Later |
 | pinDms | Next |
 | plainFolderIcon | Later |
-| platformIndicators | Next |
+| platformIndicators | Shipped (`PlatformIndicators`) |
 | previewMessage | Later |
 | quickMention | Later |
 | quickReply | Later |
@@ -128,25 +131,25 @@ end of this file.
 | relationshipNotifier | Later |
 | replaceGoogleSearch | Later |
 | replyTimestamp | Later |
-| revealAllSpoilers | Next |
+| revealAllSpoilers | Shipped (`RevealAllSpoilers`) |
 | reverseImageSearch | Later |
 | reviewDB | Later |
 | roleColorEverywhere | Later |
 | secretRingTone | Later |
 | sendTimestamps | Later |
-| serverInfo | Next |
-| serverListIndicators | Next |
+| serverInfo | Shipped (`ServerInfo`) |
+| serverListIndicators | Shipped (`ServerListIndicators`) |
 | shikiCodeblocks.desktop | Later |
 | showAllMessageButtons | Later |
 | showConnections | Later |
-| showHiddenChannels | Next |
+| showHiddenChannels | Shipped (`HiddenChannels`) |
 | showHiddenThings | Later |
 | showMeYourName | Later |
 | showTimeoutDuration | Later |
 | silentMessageToggle | Later |
-| silentTyping | Next |
+| silentTyping | Shipped (`SilentTyping`) |
 | sortFriendRequests | Later |
-| spotifyControls | Next |
+| spotifyControls | Shipped (`SpotifyControls`) |
 | spotifyCrack | Later |
 | spotifyShareCommands | Later |
 | startupTimings | Later |
@@ -154,26 +157,26 @@ end of this file.
 | streamerModeOnStream | Later |
 | superReactionTweaks | Later |
 | textReplace | Later |
-| themeAttributes | Next |
-| translate | Next |
-| typingIndicator | Next |
+| themeAttributes | Shipped (`ThemeAttributes`) |
+| translate | Shipped (`Translate`) |
+| typingIndicator | Shipped (`TypingIndicator`) |
 | typingTweaks | Later |
 | unindent | Later |
 | unlockedAvatarZoom | Later |
 | unsuppressEmbeds | Later |
 | userMessagesPronouns | Later |
-| userVoiceShow | Next |
+| userVoiceShow | Shipped (`VoiceChannelInProfile`) |
 | usrbg | Later |
 | validReply | Later |
 | validUser | Later |
 | vcDoubleClick | Later |
-| vcNarrator | Later |
+| vcNarrator | Shipped (`VoiceChannelNarrator`) |
 | vencordToolbox | Later |
 | viewIcons | Next |
 | viewRaw | Later |
 | voiceDownload | Later |
-| voiceMessages | Next |
-| volumeBooster | Next |
+| voiceMessages | Shipped (`VoiceMessages`) |
+| volumeBooster | Shipped (`VolumeBooster`) |
 | webContextMenus.web | Skip (web) |
 | webKeybinds.web | Skip (web) |
 | webPWA.browser | Skip (web) |
@@ -213,5 +216,5 @@ end of this file.
 1. Read the Vencord plugin (GPL-3.0-or-later, so the licence matches).
 2. Move its Discord module lookups to `runtime/renderer/webpack.js`.
 3. Keep its settings shape, so an imported `settings.json` still applies.
-4. Add it to `runtime/renderer/plugins/index.js`.
+4. Write it as `plugins/<FolderName>/index.js`.
 5. Set the stage in this file.

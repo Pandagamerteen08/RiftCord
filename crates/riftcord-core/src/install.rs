@@ -274,6 +274,13 @@ fn write_payload(data_dir: &Path, dry_run: bool, report: &mut Report) -> Result<
         let target: PathBuf = runtime.join(relative);
         write_if_changed(&target, contents)?;
     }
+
+    // Batch 1 plugins live beside the runtime, so the loader finds them by id.
+    report.say(format!("Writing {} plugins to {}", payload::PLUGINS.len(), runtime.join("plugins").display()));
+    for (folder, contents) in payload::PLUGINS {
+        let target = runtime.join("plugins").join(folder).join("index.js");
+        write_if_changed(&target, contents)?;
+    }
     Ok(())
 }
 

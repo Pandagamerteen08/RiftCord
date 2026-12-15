@@ -20,7 +20,8 @@ function render() {
 
     list.textContent = "";
 
-    const plugins = state.plugins.slice().sort((a, b) => a.name.localeCompare(b.name));
+    const label = plugin => plugin.displayName || plugin.name;
+    const plugins = state.plugins.slice().sort((a, b) => label(a).localeCompare(label(b)));
     if (plugins.length === 0) {
         const item = document.createElement("li");
         item.textContent = "No plugins reported. Start Discord once.";
@@ -37,7 +38,7 @@ function render() {
         const label = document.createElement("div");
         const name = document.createElement("div");
         name.className = "name";
-        name.textContent = plugin.name;
+        name.textContent = label(plugin);
         const description = document.createElement("div");
         description.className = "description";
         description.textContent = plugin.description || "";
