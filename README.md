@@ -19,6 +19,12 @@ RiftCord is free software under the GPL-3.0-or-later licence.
 * Imports plugin switches from Vencord, Equicord or Vesktop.
 * Safe mode, so one bad plugin cannot lock you out of Discord.
 
+## Plan
+
+The agreed plan for the remix work - plugin option controls, presets, new
+plugins, theme import and portable packages - is in
+[docs/PLAN.md](docs/PLAN.md).
+
 ## Not done yet
 
 * Phoenix mode. The POST/PUT proxy and the in-process hooks come next.

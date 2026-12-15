@@ -1,0 +1,45 @@
+# Git attributes for GitHub language detection and line endings.
+#
+# The mod is mostly Rust and JavaScript. A few files make GitHub count the
+# wrong language, or no language at all:
+#   * theme and UI CSS can out-weigh the JavaScript in the language bar
+#   * docs and licences are text, not code
+#   * the Cargo lock file is generated, not written by hand
+# The rules below keep the breakdown honest: Rust and JavaScript on top,
+# CSS and JSON counted, docs and generated files out.
+
+* text=auto eol=lf
+
+# Code: count it, and keep the language label right.
+*.rs            text linguist-language=Rust linguist-detectable=true
+*.js            text linguist-language=JavaScript linguist-detectable=true
+*.cjs           text linguist-language=JavaScript linguist-detectable=true
+*.mjs           text linguist-language=JavaScript linguist-detectable=true
+*.ts            text linguist-language=TypeScript linguist-detectable=true
+*.ps1           text linguist-language=PowerShell linguist-detectable=true
+*.sh            text linguist-language=Shell linguist-detectable=true
+*.toml          text linguist-language=TOML linguist-detectable=true
+*.css           text linguist-language=CSS linguist-detectable=true
+
+# Not source: keep these out of the language bar.
+*.md            text linguist-documentation=true linguist-detectable=false
+docs/**         linguist-documentation=true linguist-detectable=false
+LICENSE         text linguist-documentation=true linguist-detectable=false
+Cargo.lock      linguist-generated=true linguist-detectable=false
+*.json          linguist-detectable=false
+
+# Windows files that must keep CRLF.
+*.bat           text eol=crlf
+*.cmd           text eol=crlf
+
+# Binary files. Never diff them, never convert them.
+*.png           binary
+*.ico           binary
+*.gif           binary
+*.exe           binary
+*.dll           binary
+*.zip           binary
+
+# Build output is ignored by .gitignore. This is a second guard, so a stray
+# build file can never show up as "vendored" code.
+target/**       linguist-vendored=true linguist-detectable=false

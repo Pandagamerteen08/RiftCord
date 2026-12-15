@@ -1,0 +1,84 @@
+name: build
+
+# Build and test on every desktop OS RiftCord supports. Nothing here uploads a
+# release by itself; the artifacts are there so a build on Linux and macOS is
+# proven, not assumed.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build
+        run: cargo build --release
+
+      - name: Test
+        run: cargo test
+
+      - name: Check plugin syntax
+        shell: bash
+        run: |
+          set -e
+          for file in plugins/*/index.js runtime/renderer/*.js runtime/renderer/plugins/*.js runtime/ui/panel.js; do
+            node --check "$file"
+          done
+
+      - name: Check every plugin loads
+        shell: bash
+        run: |
+          set -e
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            let bad = 0;
+            for (const folder of fs.readdirSync("plugins")) {
+              const file = path.join("plugins", folder, "index.js");
+              if (!fs.existsSync(file)) continue;
+              const plugin = require("./" + file);
+              if (!plugin.name || typeof plugin.start !== "function") {
+                console.log("bad plugin: " + folder);
+                bad++;
+              }
+            }
+            if (bad) process.exit(1);
+            console.log("all plugins load");
+          '
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: riftcord-${{ runner.os }}
+          path: |
+            target/release/riftcord
+            target/release/riftcord.exe
+          if-no-files-found: ignore
