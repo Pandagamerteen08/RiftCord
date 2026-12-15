@@ -123,9 +123,10 @@ function openSettingsWindow() {
         backgroundColor: "#1b1c20",
         autoHideMenuBar: true,
         webPreferences: {
-            nodeIntegration: true,
-            contextIsolation: false,
-            sandbox: false
+            preload: path.join(DATA, "runtime", "ui", "panel-preload.js"),
+            contextIsolation: true,
+            sandbox: false,
+            nodeIntegration: false
         }
     });
     panelWindow.setMenuBarVisibility(false);

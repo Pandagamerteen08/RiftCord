@@ -1,8 +1,8 @@
 "use strict";
-// Settings window logic. Runs with Node access, so it talks to the main
-// process directly.
+// Settings window logic. It talks to the main process through the small
+// bridge that panel-preload.js puts on window.RiftCordPanel.
 
-const { ipcRenderer } = require("electron");
+const api = window.RiftCordPanel || null;
 
 const list = document.getElementById("plugins");
 const version = document.getElementById("version");
@@ -57,7 +57,7 @@ function buildOptions(pluginName, defs, entry) {
                 state.store.plugins[pluginName] = state.store.plugins[pluginName] || {};
                 state.store.plugins[pluginName][def.key] = value;
             }
-            await ipcRenderer.invoke("riftcord:set-option", pluginName, def.key, value);
+            if (api) await api.setOption(pluginName, def.key, value);
         });
 
         row.append(title, control);
@@ -77,8 +77,8 @@ function render() {
 
     list.textContent = "";
 
-    const label = plugin => plugin.displayName || plugin.name;
-    const plugins = state.plugins.slice().sort((a, b) => label(a).localeCompare(label(b)));
+    const getLabel = plugin => plugin.displayName || plugin.name;
+    const plugins = state.plugins.slice().sort((a, b) => getLabel(a).localeCompare(getLabel(b)));
     if (plugins.length === 0) {
         const item = document.createElement("li");
         item.textContent = "No plugins reported. Start Discord once.";
@@ -95,7 +95,7 @@ function render() {
         const label = document.createElement("div");
         const name = document.createElement("div");
         name.className = "name";
-        name.textContent = label(plugin);
+        name.textContent = getLabel(plugin);
         const description = document.createElement("div");
         description.className = "description";
         description.textContent = plugin.description || "";
@@ -108,7 +108,7 @@ function render() {
         input.checked = enabled;
         input.addEventListener("change", async () => {
             input.disabled = true;
-            await ipcRenderer.invoke("riftcord:set-plugin", plugin.name, input.checked);
+            if (api) await api.setPlugin(plugin.name, input.checked);
             await refresh();
             input.disabled = false;
         });
@@ -127,16 +127,30 @@ function render() {
 }
 
 async function refresh() {
-    state = await ipcRenderer.invoke("riftcord:panel-state");
-    render();
+    if (!api) {
+        version.textContent = "RiftCord bridge is not ready.";
+        return;
+    }
+    try {
+        state = await api.state();
+        render();
+    } catch (error) {
+        version.textContent = "Cannot read settings: " + String(error && error.message ? error.message : error);
+    }
 }
 
+window.addEventListener("error", event => {
+    if (version && version.textContent === "loading") {
+        version.textContent = "Panel error: " + (event.message || "unknown");
+    }
+});
+
 document.getElementById("open-data").addEventListener("click", () => {
-    ipcRenderer.invoke("riftcord:open-data-folder");
+    if (api) api.openDataFolder();
 });
 
 document.getElementById("reload").addEventListener("click", () => {
-    ipcRenderer.invoke("riftcord:reload", "discord");
+    if (api) api.reloadDiscord();
 });
 
 refresh();

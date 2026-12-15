@@ -18,6 +18,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("ui/panel.html", include_str!("../../../runtime/ui/panel.html")),
     ("ui/panel.css", include_str!("../../../runtime/ui/panel.css")),
     ("ui/panel.js", include_str!("../../../runtime/ui/panel.js")),
+    ("ui/panel-preload.js", include_str!("../../../runtime/ui/panel-preload.js")),
     ("options.json", include_str!("../../../config/options.json")),
 ];
 
